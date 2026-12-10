@@ -46,6 +46,13 @@ class Theme : public QObject {
     // Folio Dual: how tall rows, tabs and the path bar are beside their text
     // (1 is Folio's own), from `density` in the settings. `textScale` there
     // multiplies the desktop's text size for this app alone.
+    // Folio Dual: the bars (path, tabs, preview) and the sidebar stand a shade
+    // off the files, in the theme's own colours; a hairline for their edges.
+    Q_PROPERTY(QColor chrome READ chrome NOTIFY changed)
+    Q_PROPERTY(QColor sidebarGround READ sidebarGround NOTIFY changed)
+    Q_PROPERTY(QColor hairline READ hairline NOTIFY changed)
+    // Whether an item's icon takes a colour for its kind (kindColor).
+    Q_PROPERTY(bool colorIcons READ colorIcons WRITE setColorIcons NOTIFY changed)
     Q_PROPERTY(qreal density READ density CONSTANT)
     Q_PROPERTY(qreal sidebarDensity READ sidebarDensity CONSTANT)
 
@@ -78,6 +85,15 @@ public:
     QColor folderFill() const { return m_folderFill; }
     QString fontFamily() const { return m_fontFamily; }
     qreal textScale() const { return m_textScale; }
+    QColor chrome() const { return m_chrome; }
+    QColor sidebarGround() const { return m_sidebarGround; }
+    QColor hairline() const { return m_hairline; }
+    bool colorIcons() const { return m_colorIcons; }
+    void setColorIcons(bool on);
+    // The theme's colour for a kind of item (a folder, a spreadsheet, a PDF),
+    // made to read on the background; `fallback` for kinds that have none, and
+    // for all of them with colorIcons off.
+    Q_INVOKABLE QColor kindColor(const QString &kind, const QColor &fallback) const;
     qreal density() const;
     qreal sidebarDensity() const;
     static qreal setting(const char *key);
@@ -121,6 +137,10 @@ private:
     QColor m_tooltipBackground;
     QColor m_tooltipForeground;
     QColor m_folderFill;
+    QColor m_chrome;
+    QColor m_sidebarGround;
+    QColor m_hairline;
+    bool m_colorIcons = true;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QString m_hyprctl;

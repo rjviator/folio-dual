@@ -23,9 +23,9 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: Math.round(40 * theme.textScale)
-            color: theme.background
-            Rectangle { width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.12) }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.08) }
+            color: theme.chrome
+            Rectangle { width: parent.width; height: 1; color: theme.hairline }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.hairline }
 
             RowLayout {
                 anchors.fill: parent

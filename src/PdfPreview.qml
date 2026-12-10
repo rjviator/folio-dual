@@ -124,8 +124,8 @@ Item {
         anchors.bottom: parent.bottom
         visible: pdf.sheets
         height: Math.round(38 * theme.textScale)
-        color: theme.background
-        Rectangle { width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.12) }
+        color: theme.chrome
+        Rectangle { width: parent.width; height: 1; color: theme.hairline }
 
         ListView {
             id: sheetList
@@ -150,7 +150,7 @@ Item {
                     anchors.topMargin: 5
                     anchors.bottomMargin: 5
                     radius: Math.min(6, theme.radius)
-                    color: tab.current ? Qt.alpha(theme.accent, 0.18)
+                    color: tab.current ? theme.accent
                          : hover.hovered ? Qt.alpha(theme.foreground, 0.07) : "transparent"
                 }
                 FolioText {
@@ -160,7 +160,7 @@ Item {
                     elide: Text.ElideRight
                     text: tab.title
                     size: 13
-                    color: tab.current ? theme.foreground : theme.secondaryForeground
+                    color: tab.current ? theme.accentForeground : theme.secondaryForeground
                     font.weight: tab.current ? Font.DemiBold : Font.Normal
                 }
                 HoverHandler { id: hover }

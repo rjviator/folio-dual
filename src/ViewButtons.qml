@@ -65,6 +65,39 @@ Row {
         }
         background: null
     }
+    // Folio Dual: what there is to set about how it looks.
+    IconButton {
+        id: settingsButton
+        objectName: "settingsButton"
+        quiet: true
+        glyphSize: 13
+        implicitWidth: buttons.buttonSize
+        implicitHeight: buttons.buttonSize
+        visible: !chooser
+        glyph: "settings"
+        text: qsTr("Settings")
+        active: settingsMenu.visible
+        onClicked: settingsMenu.visible ? settingsMenu.close() : buttons.openMenu(settingsMenu, settingsButton)
+        FolioMenu {
+            id: settingsMenu
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+            FolioMenuItem {
+                text: qsTr("Icons in colour")
+                checked: theme.colorIcons
+                onTriggered: theme.colorIcons = !theme.colorIcons
+            }
+            FolioMenuItem {
+                text: qsTr("Folders first")
+                checked: !!buttons.pane.paneBackend.folder.foldersFirst
+                onTriggered: buttons.pane.paneBackend.setFoldersFirst(!buttons.pane.paneBackend.folder.foldersFirst)
+            }
+            FolioMenuItem {
+                text: qsTr("Preview pane")
+                checked: !!buttons.host && !!buttons.host.previewShown
+                onTriggered: buttons.host.previewShown = !buttons.host.previewShown
+            }
+        }
+    }
     // In a file chooser, the app's filters when it gives a choice of them:
     // a menu over the button, which names the one in use on hover.
     IconButton {

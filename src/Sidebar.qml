@@ -9,7 +9,7 @@ import "Format.js" as Format
 Rectangle {
     id: sidebar
 
-    color: theme.background
+    color: theme.sidebarGround
     // A long sidebar scrolls inside itself instead of spilling over the
     // status bar below it.
     clip: true

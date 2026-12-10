@@ -551,5 +551,8 @@
   "Open in New Tab": "Open in New Tab",
   "Close the second pane": "Close the second pane",
   "Two panes side by side (Ctrl+Alt+N)": "Two panes side by side (Ctrl+Alt+N)",
-  "Stack the panes, one above the other": "Stack the panes, one above the other"
+  "Stack the panes, one above the other": "Stack the panes, one above the other",
+  "Settings": "Settings",
+  "Icons in colour": "Icons in colour",
+  "Preview pane": "Preview pane"
 }

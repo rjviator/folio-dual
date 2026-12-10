@@ -125,6 +125,8 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
     m_fontFamily = QGuiApplication::font().family();
+    if (!QCoreApplication::organizationName().isEmpty() && !QCoreApplication::applicationName().isEmpty())
+        m_colorIcons = QSettings().value("colorIcons", true).toBool();
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -242,6 +244,44 @@ void Theme::recomputeColors() {
     // A folder card's fill: the lighter background, raised to surfaceFloor so the
     // card stands off the pane on themes where the two nearly match (#24).
     m_folderFill = ensureRatio(m_lighterBackground, bg, surfaceFloor);
+    // Folio Dual's bars: the background stepped toward the foreground, with a
+    // breath of the accent, so they belong to the theme whichever it is.
+    m_chrome = mix(mix(bg, fg, 0.085), accent(), 0.05);
+    m_sidebarGround = mix(mix(bg, fg, 0.04), accent(), 0.02);
+    m_hairline = mix(bg, fg, 0.20);
+}
+
+void Theme::setColorIcons(bool on) {
+    if (on == m_colorIcons)
+        return;
+    m_colorIcons = on;
+    if (!QCoreApplication::organizationName().isEmpty() && !QCoreApplication::applicationName().isEmpty())
+        QSettings().setValue("colorIcons", on);
+    emit changed();
+}
+
+QColor Theme::kindColor(const QString &kind, const QColor &fallback) const {
+    if (!m_colorIcons)
+        return fallback;
+    QColor ink;
+    if (kind == "folder")
+        ink = yellow();
+    else if (kind == "spreadsheet" || kind == "database")
+        ink = green();
+    else if (kind == "document" || kind == "text")
+        ink = blue();
+    else if (kind == "pdf")
+        ink = red();
+    else if (kind == "presentation" || kind == "archive" || kind == "package" || kind == "disc")
+        ink = orange();
+    else if (kind == "image" || kind == "font")
+        ink = magenta();
+    else if (kind == "video" || kind == "audio" || kind == "code")
+        ink = cyan();
+    else
+        return fallback;
+    // A line icon needs less than text does, but a theme's yellow on white needs help.
+    return ensureRatio(ink, background(), 3.2);
 }
 
 void Theme::reload() {

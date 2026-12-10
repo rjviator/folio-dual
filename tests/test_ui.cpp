@@ -8209,7 +8209,17 @@ private slots:
         QTRY_VERIFY(right->mapToScene(QPointF(0, 0)).y() > f.leftPane->mapToScene(QPointF(0, 0)).y() + 200);
         QCOMPARE(qRound(right->width()), qRound(f.leftPane->width()));
         if (qEnvironmentVariableIsSet("FOLIO_GRAB")) {
-            QTest::qWait(300);
+            // With a theme to look at it in: FOLIO_GRAB_THEME is its colors.toml.
+            if (qEnvironmentVariableIsSet("FOLIO_GRAB_THEME")) {
+                QDir().mkpath(f.config.filePath("theme/theme"));
+                QFile::copy(qEnvironmentVariable("FOLIO_GRAB_THEME"), f.config.filePath("theme/theme/colors.toml"));
+            }
+            for (const char *name : {"Estimate.xlsx", "Letter.docx", "Drawing.pdf", "Photo.zip", "notes.txt"})
+                write(home.filePath(name), "x");
+            eval(QStringLiteral("newTab('left', '%1/b', leftCurrent)").arg(home.path()));
+            eval(QStringLiteral("newTab('left', '%1/c', leftCurrent)").arg(home.path()));
+            eval("selectTab('left', 0)");
+            QTest::qWait(700);
             w->grabWindow().save(qEnvironmentVariable("FOLIO_GRAB") + "/stack-lower.png");
             QMetaObject::invokeMethod(f.leftPane, "focusView");
             QTest::qWait(300);

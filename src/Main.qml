@@ -449,8 +449,8 @@ ApplicationWindow {
         Rectangle {
             width: parent.width
             height: parent.barHeight
-            color: theme.background
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.12) }
+            color: theme.chrome
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.hairline }
         }
 
         RowLayout {
@@ -465,7 +465,7 @@ ApplicationWindow {
                 Layout.preferredWidth: Math.round(190 * theme.textScale)
                 Layout.fillHeight: true
             }
-            Rectangle { Layout.topMargin: parent.parent.barHeight; Layout.fillHeight: true; implicitWidth: 1; color: Qt.alpha(theme.foreground, 0.12) }
+            Rectangle { Layout.topMargin: parent.parent.barHeight; Layout.fillHeight: true; implicitWidth: 1; color: theme.hairline }
 
             // The panes, and under them the preview pane.
             ColumnLayout {

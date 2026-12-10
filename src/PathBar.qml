@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Layouts
 
 // The breadcrumb path from the left edge; its folders take dropped
@@ -18,6 +19,12 @@ Rectangle {
     readonly property bool showNav: width >= Math.round((closable ? 180 : 120) * theme.textScale)
     signal closeRequested()
     signal editDone()
+    // The window's own buttons (how the panes are split, the preview pane):
+    // on the one bar that ends at the window's far corner.
+    property bool windowButtons: false
+    readonly property var host: bar.Window.window
+    readonly property bool showWindowButtons: windowButtons && !!host && host.toggleSplit !== undefined
+                                              && width >= Math.round(420 * theme.textScale)
 
     function editPath() {
         searchDelay.stop()
@@ -328,6 +335,30 @@ Rectangle {
             visible: bar.showNav
             implicitWidth: 6
         }
+        Row {
+            visible: bar.showWindowButtons
+            spacing: 0
+            IconButton {
+                objectName: "splitButton"
+                implicitWidth: Math.round(28 * theme.textScale)
+                glyph: bar.showWindowButtons && bar.host.split && bar.host.stacked ? "split-rows" : "split"
+                glyphSize: 16
+                active: bar.showWindowButtons && bar.host.split
+                text: !bar.showWindowButtons || !bar.host.split ? qsTr("Two panes side by side (Ctrl+Alt+N)")
+                    : bar.host.stacked ? qsTr("Close the second pane") : qsTr("Stack the panes, one above the other")
+                onClicked: bar.host.toggleSplit()
+            }
+            IconButton {
+                objectName: "previewButton"
+                implicitWidth: Math.round(28 * theme.textScale)
+                glyph: "preview"
+                glyphSize: 16
+                active: bar.showWindowButtons && bar.host.previewShown
+                text: qsTr("Preview pane (Ctrl+Shift+P)")
+                onClicked: bar.host.previewShown = !bar.host.previewShown
+            }
+            Item { implicitWidth: 8; implicitHeight: 1 }
+        }
         // Mirrored, back points right.
         Row {
             visible: bar.showNav
@@ -368,5 +399,5 @@ Rectangle {
         }
     }
 
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.12) }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.hairline }
 }

@@ -83,7 +83,7 @@ Item {
         radius: Math.min(4, theme.radius)
         border.width: row.dropLit ? 2 : row.showCursor ? 1 : 0
         border.color: theme.accent
-        color: row.current || row.dropLit ? Qt.alpha(theme.accent, 0.18)
+        color: row.current || row.dropLit ? Qt.alpha(theme.accent, 0.22)
              : row.trail ? Qt.alpha(theme.foreground, 0.08)
              : row.pointerHovered ? Qt.alpha(theme.foreground, 0.05)
              : "transparent"
@@ -149,7 +149,11 @@ Item {
                 // A small picture of any file there's one of, as the tiles
                 // have; a text's opening lines would be unreadable this
                 // small, and folders and plugins' items keep their glyph.
+                // With icons in colour, a row this small keeps a picture only
+                // for what is one (a photo, a video's frame): a page's would
+                // be a grey speck where the icon says the kind at a glance.
                 source: row.isDir || row.kind === "item" || backend.readsAsText(row.kind, row.mime)
+                        || (theme.colorIcons && row.zoom <= 1.25 && row.kind !== "image" && row.kind !== "video")
                         ? "" : Format.thumb(row.path, row.mime, 128, row.modified)
                 visible: status === Image.Ready
             }
@@ -165,7 +169,12 @@ Item {
                 visible: !thumb.visible
                 name: row.glyph
                 size: Math.round(16 * row.zoom)
-                color: row.isDir && !row.cut ? theme.accent : theme.secondaryForeground
+                readonly property color kind: {
+                    theme.background // Re-read with the theme.
+                    return theme.kindColor(row.isDir ? "folder" : row.kind, row.isDir ? theme.accent : theme.secondaryForeground)
+                }
+                color: row.cut ? theme.secondaryForeground : kind
+                fill: row.isDir && theme.colorIcons && !row.cut ? Qt.alpha(kind, 0.28) : "transparent"
             }
         }
         // The name and the date are aligned explicitly, so that they're
@@ -177,6 +186,7 @@ Item {
             horizontalAlignment: Text.AlignLeft
             text: row.name
             color: row.cut ? theme.secondaryForeground : row.current ? theme.accent : theme.foreground
+            font.weight: row.current ? Font.DemiBold : Font.Normal
             elide: Text.ElideMiddle
         }
         // The size and date columns grow with the text, so the system's text

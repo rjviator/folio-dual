@@ -11,6 +11,8 @@ Item {
 
     property string name: "file"
     property color color: theme.foreground
+    // Filled shapes (a folder) take a wash of their colour.
+    property color fill: "transparent"
     property real size: 18
     property real stroke: 1.6
     // UI glyphs follow the desktop text size; icons inside a pre-scaled art
@@ -102,9 +104,12 @@ Item {
         case "close": return "M6 6l12 12M18 6L6 18"
         case "plus": return "M12 5v14M5 12h14"
         case "tabset": return "M4 9h16v10H4zM7 6h10"
-        case "preview": return "M4 5h16v14H4zM4 13h16"
+        case "preview": return "M4 5h16v14H4zM4 14h16M7 9.5h10"
         case "split": return "M4 5h16v14H4zM12 5v14"
         case "split-rows": return "M4 5h16v14H4zM4 12h16"
+        case "settings": return "M4 7h9M17 7h3M4 17h3M11 17h9" + circle(15, 7, 2) + circle(9, 17, 2)
+        case "sort-up": return "M7 14l5-5 5 5"
+        case "sort-down": return "M7 10l5 5 5-5"
         default: return page()
         }
     }
@@ -125,7 +130,7 @@ Item {
 
         ShapePath {
             strokeColor: glyph.color
-            fillColor: "transparent"
+            fillColor: glyph.fill
             strokeWidth: glyph.stroke
             capStyle: theme.radius > 0 ? ShapePath.RoundCap : ShapePath.SquareCap
             joinStyle: theme.radius > 0 ? ShapePath.RoundJoin : ShapePath.MiterJoin

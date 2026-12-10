@@ -768,7 +768,18 @@ FocusScope {
             }
         }
 
-        Item { implicitHeight: 16 }
+        Item { implicitHeight: pane.viewMode === "list" ? 4 : 16 }
+        // Folio Dual: the list's columns are named, and sort by a click.
+        ListHeader {
+            objectName: "listHeader"
+            visible: pane.viewMode === "list"
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 24
+            Layout.bottomMargin: 4
+            target: backend
+            zoom: pane.zoom
+        }
 
         // Columns, list or grid: each takes the folder's model and keeps the
         // pane's one selection. Loaded by URL so unused views aren't compiled
@@ -942,6 +953,8 @@ FocusScope {
         onEditDone: pane.focusView()
         closable: pane.closable
         onCloseRequested: pane.closeRequested()
+        windowButtons: (typeof chooser === "undefined" || !chooser)
+                       && (pane.sharedBar || !host || !host.split || host.rightPane === pane)
     }
 
     // What letting go of the files dragged over a folder would do: copy

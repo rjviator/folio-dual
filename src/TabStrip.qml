@@ -15,8 +15,8 @@ Rectangle {
     readonly property bool activeSide: !!host && host.activeSide === side
     // The last tab on the left can't be closed; the last on the right closes the split.
     readonly property bool closable: side === "right" || tabs.length > 1
-    // The window's own buttons (split, tab sets, preview) sit once, at the
-    // far end: on the right side's strip while there is one.
+    // The tab sets' button sits once, at the far end: on the right side's
+    // strip while there is one. (Split and preview are on the path bar.)
     readonly property bool last: !!host && (side === "right" || !host.split)
     // The tab being dragged, by where it is now.
     property int dragIndex: -1
@@ -31,8 +31,9 @@ Rectangle {
 
     height: host ? host.tabStripHeight : 0
     visible: height > 0
-    color: theme.background
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.10) }
+    color: theme.chrome
+    Rectangle { width: parent.width; height: 1; color: theme.hairline }
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.hairline }
 
     function label(pane) {
         const backend = pane ? pane.paneBackend : null
@@ -46,9 +47,8 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 10
+        anchors.leftMargin: 0
         anchors.rightMargin: 6
-        anchors.bottomMargin: 1
         spacing: 2
 
         Item {
@@ -109,7 +109,7 @@ Rectangle {
             orientation: ListView.Horizontal
             boundsBehavior: Flickable.StopAtBounds
             clip: true
-            spacing: 2
+            spacing: 0
             model: strip.tabs
             currentIndex: strip.current
             onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
@@ -128,16 +128,40 @@ Rectangle {
                 width: list.tabWidth
                 height: list.height
 
+                // The tab shown is a card of the files' own ground, open
+                // to them below, under an edge in the accent on the side
+                // with the keyboard and in grey on the other. The rest
+                // stay on the strip, a line between them.
                 Rectangle {
+                    objectName: "tabCard"
                     anchors.fill: parent
-                    anchors.topMargin: 3
-                    anchors.bottomMargin: 3
-                    radius: Math.min(6, theme.radius)
-                    color: drop.lit ? Qt.alpha(theme.accent, 0.30)
-                         : tab.shown ? Qt.alpha(strip.activeSide ? theme.accent : theme.foreground, strip.activeSide ? 0.18 : 0.10)
-                         : hover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent"
+                    anchors.topMargin: 1
+                    color: drop.lit ? Qt.tint(theme.background, Qt.alpha(theme.accent, 0.30))
+                         : tab.shown ? theme.background
+                         : hover.hovered ? Qt.alpha(theme.foreground, 0.07) : "transparent"
                     border.width: drop.lit || tab.index === strip.dragIndex ? 2 : 0
                     border.color: theme.accent
+                    Rectangle {
+                        objectName: "tabEdge"
+                        visible: tab.shown
+                        width: parent.width
+                        height: 3
+                        color: strip.activeSide ? theme.accent : Qt.alpha(theme.foreground, 0.42)
+                    }
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    y: tab.shown ? 1 : 7
+                    width: 1
+                    height: tab.shown ? parent.height - 1 : parent.height - 14
+                    color: theme.hairline
+                }
+                Rectangle {
+                    visible: tab.shown && tab.index > 0
+                    y: 1
+                    width: 1
+                    height: parent.height - 1
+                    color: theme.hairline
                 }
                 // Files dropped on a tab land in its folder; held over it,
                 // they bring the tab forward.
@@ -160,13 +184,14 @@ Rectangle {
                         name: "folder"
                         size: 14
                         color: tab.shown && strip.activeSide ? theme.accent : theme.secondaryForeground
+                        fill: tab.shown && strip.activeSide ? Qt.alpha(theme.accent, 0.25) : "transparent"
                     }
                     FolioText {
                         Layout.fillWidth: true
                         text: strip.label(tab.modelData)
                         size: 13
                         elide: Text.ElideRight
-                        color: tab.shown ? theme.brightForeground : theme.secondaryForeground
+                        color: tab.shown ? theme.brightForeground : Qt.tint(theme.secondaryForeground, Qt.alpha(theme.foreground, 0.35))
                         font.weight: tab.shown ? Font.DemiBold : Font.Normal
                     }
                     IconButton {
@@ -204,18 +229,6 @@ Rectangle {
             }
         }
         IconButton {
-            visible: strip.last
-            implicitWidth: Math.round(30 * theme.textScale)
-            implicitHeight: Math.round(30 * theme.textScale)
-            glyph: !!strip.host && strip.host.split && strip.host.stacked ? "split-rows" : "split"
-            glyphSize: 15
-            quiet: true
-            active: !!strip.host && strip.host.split
-            text: !strip.host || !strip.host.split ? qsTr("Two panes side by side (Ctrl+Alt+N)")
-                : strip.host.stacked ? qsTr("Close the second pane") : qsTr("Stack the panes, one above the other")
-            onClicked: strip.host.toggleSplit()
-        }
-        IconButton {
             id: setsButton
             visible: strip.last
             implicitWidth: Math.round(30 * theme.textScale)
@@ -226,17 +239,6 @@ Rectangle {
             active: setsMenu.visible
             text: qsTr("Tab sets")
             onClicked: setsMenu.popup(setsButton, 0, setsButton.height + 2)
-        }
-        IconButton {
-            visible: strip.last
-            implicitWidth: Math.round(30 * theme.textScale)
-            implicitHeight: Math.round(30 * theme.textScale)
-            glyph: "preview"
-            glyphSize: 15
-            quiet: true
-            active: !!strip.host && strip.host.previewShown
-            text: qsTr("Preview pane (Ctrl+Shift+P)")
-            onClicked: strip.host.previewShown = !strip.host.previewShown
         }
     }
 

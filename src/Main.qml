@@ -49,7 +49,7 @@ ApplicationWindow {
     // so they first appear where they'll stay. Until then they take no
     // clicks or keys either, so nothing acts on files no one can see yet.
     property bool settled: false
-    onSettledChanged: activePane.focusView()
+    onSettledChanged: { restoreSession(); activePane.focusView() }
     property bool drawn: false
     onFrameSwapped: if (!drawn) { drawn = true; settleTimer.start() }
     onWidthChanged: if (drawn) settled = true
@@ -73,9 +73,21 @@ ApplicationWindow {
 
     // The pane keys, the sidebar and the details go to.
     property var activePane: leftPane
-    // The right pane while the window is split.
-    property var rightPane: null
+    // Each side's tabs: folder panes with their own folder, history and
+    // selection, one shown at a time. The left side always has one; the
+    // right side has none until the window is split.
+    property var leftTabs: [leftPane]
+    property var rightTabs: []
+    property int leftIndex: 0
+    property int rightIndex: 0
+    readonly property var leftCurrent: leftTabs[Math.min(leftIndex, leftTabs.length - 1)] || leftPane
+    // The right side's pane while the window is split.
+    readonly property var rightPane: rightTabs.length > 0 ? rightTabs[Math.min(rightIndex, rightTabs.length - 1)] : null
     readonly property bool split: rightPane !== null
+    // The window's own pane can't be let go as the tabs made later can: once
+    // its tab is closed it waits out of sight for the next tab on the left.
+    property bool leftPaneSpare: false
+    readonly property int tabStripHeight: chooser ? 0 : Math.round(38 * theme.textScale)
     // Exposed separately from `typing` so FolderPane can read chooser state
     // without a circular binding back through `activePane.typing`.
     readonly property bool chooserTyping: !!chooserBar.item && chooserBar.item.typing
@@ -106,37 +118,191 @@ ApplicationWindow {
         property alias zoom: win.zoom
         property alias previewShown: win.previewShown
         property alias previewHeight: win.previewHeight
+        property alias tabSets: win.tabSetsJson
+        property alias session: win.sessionJson
     }
 
+    function sideOf(pane) { return rightTabs.indexOf(pane) >= 0 ? "right" : "left" }
+    readonly property string activeSide: sideOf(activePane)
+
+    function adopt(pane, side) {
+        const host = side === "right" ? splitHost : leftHost
+        pane.parent = host
+        pane.anchors.fill = host
+        pane.closable = false
+        pane.topInset = Qt.binding(() => win.tabStripHeight)
+        if (side === "left")
+            pane.barLeft = Qt.binding(() => sidebar.width + 1)
+        pane.visible = Qt.binding(() => side === "right" ? win.rightPane === pane : win.leftCurrent === pane)
+    }
+    // Ctrl+T: another tab on a side, starting at `folder`.
+    function newTab(side, folder, from) {
+        let pane
+        if (side === "left" && leftPaneSpare) {
+            pane = leftPane
+            leftPaneSpare = false
+            pane.paneBackend.navigate(folder)
+        } else {
+            pane = windows.openTab(win, folder)
+            if (!pane)
+                return null
+            adopt(pane, side)
+        }
+        if (from) {
+            pane.viewMode = from.viewMode
+            pane.zoom = from.zoom
+        }
+        if (side === "right") {
+            rightTabs = rightTabs.concat([pane])
+            rightIndex = rightTabs.length - 1
+        } else {
+            leftTabs = leftTabs.concat([pane])
+            leftIndex = leftTabs.length - 1
+        }
+        activePane = pane
+        pane.focusView()
+        return pane
+    }
+    function selectTab(side, index) {
+        const tabs = side === "right" ? rightTabs : leftTabs
+        if (index < 0 || index >= tabs.length)
+            return
+        if (side === "right")
+            rightIndex = index
+        else
+            leftIndex = index
+        activePane = tabs[index]
+        tabs[index].focusView()
+    }
+    // Ctrl+W. The last tab on the left stays; the last on the right closes the split.
+    function closeTabAt(side, index) {
+        const tabs = side === "right" ? rightTabs : leftTabs
+        const pane = tabs[index]
+        if (!pane || (side === "left" && tabs.length === 1))
+            return
+        const wasActive = activePane === pane
+        const rest = tabs.filter(p => p !== pane)
+        const current = side === "right" ? rightIndex : leftIndex
+        const next = Math.max(0, Math.min(current > index || current >= rest.length ? current - 1 : current, rest.length - 1))
+        if (side === "right") {
+            rightTabs = rest
+            rightIndex = next
+        } else {
+            leftTabs = rest
+            leftIndex = next
+        }
+        if (wasActive)
+            activePane = (side === "right" ? rightPane : null) || leftCurrent
+        if (pane === leftPane)
+            leftPaneSpare = true
+        else
+            windows.closeTab(win, pane)
+        activePane.focusView()
+    }
+    function stepTab(step) {
+        const side = activeSide
+        const tabs = side === "right" ? rightTabs : leftTabs
+        const current = side === "right" ? rightIndex : leftIndex
+        selectTab(side, (current + step + tabs.length) % tabs.length)
+    }
     // Ctrl+Alt+N: a second pane on the right, starting where the active
     // one is. Pressed again, it moves the keyboard there.
     function openSplit() {
-        if (!rightPane) {
-            rightPane = windows.openSplit(win, activePane.paneBackend.path)
-            if (!rightPane)
-                return
-            rightPane.parent = splitHost
-            rightPane.anchors.fill = splitHost
-            rightPane.closable = true
-            rightPane.viewMode = activePane.viewMode
-            rightPane.zoom = activePane.zoom
-            rightPane.closeRequested.connect(closeSplit)
-        }
-        rightPane.focusView()
+        if (!split)
+            newTab("right", activePane.paneBackend.path, activePane)
+        else
+            rightPane.focusView()
     }
     function closeSplit() {
-        if (!rightPane)
-            return
-        activePane = leftPane
-        rightPane = null
-        windows.closeSplit(win)
-        leftPane.focusView()
+        while (rightTabs.length > 0)
+            closeTabAt("right", rightTabs.length - 1)
     }
+
+    // What's open, to keep as a tab set or for the next launch.
+    function snapshot() {
+        const tab = p => ({ path: p.paneBackend.path, view: p.viewMode })
+        return { left: leftTabs.map(tab), leftIndex: leftIndex, right: rightTabs.map(tab), rightIndex: rightIndex,
+                 preview: previewShown }
+    }
+    function restore(snap) {
+        if (!snap || !snap.left)
+            return
+        closeSplit()
+        selectTab("left", 0)
+        while (leftTabs.length > 1)
+            closeTabAt("left", leftTabs.length - 1)
+        const left = snap.left.length > 0 ? snap.left : [{ path: places.home }]
+        leftCurrent.paneBackend.navigate(left[0].path)
+        if (left[0].view)
+            leftCurrent.viewMode = left[0].view
+        const add = (side, t) => {
+            const pane = newTab(side, t.path, leftCurrent)
+            if (pane && t.view)
+                pane.viewMode = t.view
+        }
+        for (let i = 1; i < left.length; ++i)
+            add("left", left[i])
+        for (const t of (snap.right || []))
+            add("right", t)
+        if (rightTabs.length > 0)
+            rightIndex = Math.max(0, Math.min(snap.rightIndex || 0, rightTabs.length - 1))
+        previewShown = !!snap.preview
+        selectTab("left", Math.max(0, Math.min(snap.leftIndex || 0, leftTabs.length - 1)))
+    }
+    // Tab sets: named snapshots, kept with the settings.
+    property string tabSetsJson: "[]"
+    property string sessionJson: ""
+    readonly property var tabSets: {
+        try { return JSON.parse(tabSetsJson) || [] } catch (e) { return [] }
+    }
+    function saveTabSet(name) {
+        const clean = name.trim()
+        if (clean.length === 0)
+            return
+        const sets = tabSets.filter(s => s.name !== clean)
+        sets.push({ name: clean, tabs: snapshot() })
+        sets.sort((a, b) => a.name.localeCompare(b.name))
+        tabSetsJson = JSON.stringify(sets)
+    }
+    function removeTabSet(name) { tabSetsJson = JSON.stringify(tabSets.filter(s => s.name !== name)) }
+    function openTabSet(name) {
+        const set = tabSets.find(s => s.name === name)
+        if (set)
+            restore(set.tabs)
+    }
+    // The tabs open when the window closed come back with the next launch
+    // that names no folder.
+    property bool sessionRestored: false
+    function restoreSession() {
+        if (sessionRestored || chooser)
+            return
+        sessionRestored = true
+        if (!windows.takeRestore() || sessionJson.length === 0)
+            return
+        try { restore(JSON.parse(sessionJson)) } catch (e) { }
+    }
+    onClosing: if (!chooser) sessionJson = JSON.stringify(snapshot())
 
     Shortcut { sequence: "?"; enabled: !win.typing || win.helpVisible; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Escape"; enabled: win.helpVisible; onActivated: win.helpVisible = false }
     Shortcut { sequence: "Ctrl+Alt+N"; enabled: !win.typing; onActivated: win.openSplit() }
-    Shortcut { sequence: "Ctrl+W"; enabled: win.split && !win.rightPane.modalOpen && !(win.activePane && win.activePane.modalOpen); onActivated: win.closeSplit() }
+    readonly property bool tabKeys: !chooser && !!activePane && !activePane.modalOpen
+    Shortcut {
+        sequence: "Ctrl+W"
+        enabled: win.tabKeys && (win.activeSide === "right" || win.leftTabs.length > 1)
+        onActivated: win.closeTabAt(win.activeSide, win.activeSide === "right" ? win.rightIndex : win.leftIndex)
+    }
+    Shortcut { sequence: "Ctrl+T"; enabled: win.tabKeys && !win.typing; onActivated: win.newTab(win.activeSide, win.activePane.paneBackend.path, win.activePane) }
+    Shortcut { sequence: "Ctrl+Tab"; enabled: win.tabKeys; onActivated: win.stepTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: win.tabKeys; onActivated: win.stepTab(-1) }
+    Shortcut { sequence: "Ctrl+Shift+Backtab"; enabled: win.tabKeys; onActivated: win.stepTab(-1) }
+    Repeater {
+        model: 9
+        Item {
+            required property int index
+            Shortcut { sequence: "Alt+" + (index + 1); enabled: win.tabKeys && !win.typing; onActivated: win.selectTab(win.activeSide, index) }
+        }
+    }
     // Tab moves the keyboard: sidebar, left pane and its details column
     // (while there's an app to pick there), right pane and its details, and
     // around. Shift+Tab goes back.
@@ -149,7 +315,7 @@ ApplicationWindow {
         // keyboard.
         const stops = [sidebar]
         const details = []
-        for (const pane of split ? [leftPane, rightPane] : [leftPane]) {
+        for (const pane of split ? [leftCurrent, rightPane] : [leftCurrent]) {
             stops.push(pane)
             if (pane.details && pane.details.takesKeyboard) {
                 stops.push(pane.details)
@@ -173,6 +339,7 @@ ApplicationWindow {
 
     Item {
         anchors.fill: parent
+        id: content
         enabled: win.settled
         opacity: win.settled ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 100 } }
@@ -214,12 +381,26 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     spacing: 0
 
-                    FolderPane {
-                        id: leftPane
-                        barLeft: sidebar.width + 1
+                    Item {
+                        id: leftHost
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        focus: true
+                        Layout.preferredWidth: 1
+
+                        FolderPane {
+                            id: leftPane
+                            anchors.fill: parent
+                            barLeft: sidebar.width + 1
+                            topInset: win.tabStripHeight
+                            visible: win.leftCurrent === leftPane
+                            focus: true
+                        }
+                        TabStrip {
+                            side: "left"
+                            y: content.barHeight
+                            width: parent.width
+                            z: 5
+                        }
                     }
 
                     // openSplit() puts the right pane of a split here. Between the
@@ -231,16 +412,28 @@ ApplicationWindow {
                         visible: win.split
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.preferredWidth: 1
+
+                        TabStrip {
+                            side: "right"
+                            y: content.barHeight
+                            width: parent.width
+                            z: 5
+                        }
                     }
                 }
 
-                PreviewBand {
+                // Made only once it's shown.
+                Loader {
                     id: previewBand
-                    visible: win.previewShown && !chooser
+                    active: win.previewShown && !chooser
+                    visible: active
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(160, Math.min(win.previewHeight, win.height - Math.round(260 * theme.textScale)))
-                    onResized: height => win.previewHeight = height
-                    onCloseRequested: win.previewShown = false
+                    Layout.preferredHeight: active ? Math.max(160, Math.min(win.previewHeight, win.height - Math.round(260 * theme.textScale))) : 0
+                    sourceComponent: PreviewBand {
+                        onResized: height => win.previewHeight = height
+                        onCloseRequested: win.previewShown = false
+                    }
                 }
             }
         }

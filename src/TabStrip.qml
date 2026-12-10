@@ -1,0 +1,239 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// One side's tabs, under its path bar: a tab per folder pane, a button for
+// another, and the tab sets (named groups of tabs, both sides', to come back
+// to). The tab shown is filled in; the side with the keyboard has the accent.
+Rectangle {
+    id: strip
+
+    property string side: "left"
+    readonly property var host: ApplicationWindow.window
+    readonly property var tabs: !host ? [] : side === "right" ? host.rightTabs : host.leftTabs
+    readonly property int current: !host ? 0 : side === "right" ? host.rightIndex : host.leftIndex
+    readonly property bool activeSide: !!host && host.activeSide === side
+    // The last tab on the left can't be closed; the last on the right closes the split.
+    readonly property bool closable: side === "right" || tabs.length > 1
+
+    height: host ? host.tabStripHeight : 0
+    visible: height > 0
+    color: theme.background
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.10) }
+
+    function label(pane) {
+        const backend = pane ? pane.paneBackend : null
+        if (!backend)
+            return ""
+        if (backend.title && backend.title.length > 0)
+            return backend.title
+        const parts = backend.path.split("/").filter(s => s.length > 0)
+        return parts.length > 0 ? parts[parts.length - 1] : "/"
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 10
+        anchors.rightMargin: 6
+        anchors.bottomMargin: 1
+        spacing: 2
+
+        ListView {
+            id: list
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            orientation: ListView.Horizontal
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            spacing: 2
+            model: strip.tabs
+            currentIndex: strip.current
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+
+            readonly property real tabWidth: {
+                const n = Math.max(1, strip.tabs.length)
+                return Math.max(Math.round(64 * theme.textScale),
+                                Math.min(Math.round(220 * theme.textScale), Math.floor((width - (n - 1) * spacing) / n)))
+            }
+
+            delegate: Item {
+                id: tab
+                required property var modelData
+                required property int index
+                readonly property bool shown: index === strip.current
+                width: list.tabWidth
+                height: list.height
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.topMargin: 5
+                    anchors.bottomMargin: 4
+                    radius: Math.min(6, theme.radius)
+                    color: tab.shown ? Qt.alpha(strip.activeSide ? theme.accent : theme.foreground, strip.activeSide ? 0.18 : 0.10)
+                         : hover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent"
+                }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 4
+                    anchors.topMargin: 5
+                    anchors.bottomMargin: 4
+                    spacing: 6
+                    Glyph {
+                        name: "folder"
+                        size: 14
+                        color: tab.shown && strip.activeSide ? theme.accent : theme.secondaryForeground
+                    }
+                    FolioText {
+                        Layout.fillWidth: true
+                        text: strip.label(tab.modelData)
+                        size: 13
+                        elide: Text.ElideRight
+                        color: tab.shown ? theme.brightForeground : theme.secondaryForeground
+                        font.weight: tab.shown ? Font.DemiBold : Font.Normal
+                    }
+                    IconButton {
+                        implicitWidth: Math.round(22 * theme.textScale)
+                        implicitHeight: Math.round(22 * theme.textScale)
+                        glyph: "close"
+                        glyphSize: 12
+                        quiet: true
+                        opacity: strip.closable && (hover.hovered || tab.shown) ? 1 : 0
+                        enabled: strip.closable
+                        text: qsTr("Close tab (Ctrl+W)")
+                        onClicked: strip.host.closeTabAt(strip.side, tab.index)
+                    }
+                }
+                HoverHandler { id: hover }
+                TapHandler { onTapped: strip.host.selectTab(strip.side, tab.index) }
+                TapHandler {
+                    acceptedButtons: Qt.MiddleButton
+                    onTapped: if (strip.closable) strip.host.closeTabAt(strip.side, tab.index)
+                }
+            }
+        }
+
+        IconButton {
+            implicitWidth: Math.round(30 * theme.textScale)
+            implicitHeight: Math.round(30 * theme.textScale)
+            glyph: "plus"
+            glyphSize: 15
+            quiet: true
+            text: qsTr("New tab (Ctrl+T)")
+            onClicked: {
+                const from = strip.tabs[strip.current]
+                strip.host.newTab(strip.side, from ? from.paneBackend.path : places.home, from)
+            }
+        }
+        IconButton {
+            id: setsButton
+            implicitWidth: Math.round(30 * theme.textScale)
+            implicitHeight: Math.round(30 * theme.textScale)
+            glyph: "tabset"
+            glyphSize: 15
+            quiet: true
+            active: setsMenu.visible
+            text: qsTr("Tab sets")
+            onClicked: setsMenu.popup(setsButton, 0, setsButton.height + 2)
+        }
+        IconButton {
+            implicitWidth: Math.round(30 * theme.textScale)
+            implicitHeight: Math.round(30 * theme.textScale)
+            glyph: "preview"
+            glyphSize: 15
+            quiet: true
+            active: !!strip.host && strip.host.previewShown
+            text: qsTr("Preview pane (Ctrl+Shift+P)")
+            onClicked: strip.host.previewShown = !strip.host.previewShown
+        }
+    }
+
+    FolioMenu {
+        id: setsMenu
+        Instantiator {
+            model: strip.host ? strip.host.tabSets : []
+            delegate: FolioMenuItem {
+                required property var modelData
+                text: modelData.name
+                onTriggered: strip.host.openTabSet(modelData.name)
+            }
+            onObjectAdded: (index, object) => setsMenu.insertItem(index, object)
+            onObjectRemoved: (index, object) => setsMenu.removeItem(object)
+        }
+        MenuSeparator { visible: !!strip.host && strip.host.tabSets.length > 0; height: visible ? implicitHeight : 0 }
+        FolioMenuItem {
+            text: qsTr("Save These Tabs as a Set…")
+            onTriggered: namePrompt.ask()
+        }
+        FolioMenu {
+            id: removeMenu
+            title: qsTr("Remove a Set")
+            enabled: !!strip.host && strip.host.tabSets.length > 0
+            Instantiator {
+                model: strip.host ? strip.host.tabSets : []
+                delegate: FolioMenuItem {
+                    required property var modelData
+                    text: modelData.name
+                    onTriggered: strip.host.removeTabSet(modelData.name)
+                }
+                onObjectAdded: (index, object) => removeMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => removeMenu.removeItem(object)
+            }
+        }
+    }
+
+    // Asks what to call a tab set. A name already in use replaces that set.
+    Popup {
+        id: namePrompt
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        focus: true
+        padding: 20
+        width: Math.round(380 * theme.textScale)
+        enter: null
+        exit: null
+        function ask() { nameField.text = ""; open(); nameField.forceActiveFocus() }
+        function accept() {
+            if (nameField.text.trim().length === 0)
+                return
+            strip.host.saveTabSet(nameField.text)
+            close()
+        }
+        background: Rectangle {
+            color: theme.background
+            radius: theme.radius
+            border.width: 1
+            border.color: Qt.alpha(theme.foreground, 0.18)
+        }
+        contentItem: ColumnLayout {
+            spacing: 14
+            FolioText {
+                text: qsTr("Name this tab set")
+                color: theme.brightForeground
+                size: 15
+                font.weight: Font.DemiBold
+            }
+            FolioText {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Keeps the tabs open on both sides. A name already in use replaces that set.")
+                color: theme.secondaryForeground
+                size: 12
+            }
+            PlainField {
+                id: nameField
+                Layout.fillWidth: true
+                placeholderText: qsTr("Name")
+                onAccepted: namePrompt.accept()
+                Keys.onEscapePressed: namePrompt.close()
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: 8
+                PlainButton { text: qsTr("Cancel"); onClicked: namePrompt.close() }
+                PlainButton { text: qsTr("Save"); enabled: nameField.text.trim().length > 0; onClicked: namePrompt.accept() }
+            }
+        }
+    }
+}

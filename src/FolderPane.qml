@@ -42,6 +42,8 @@ FocusScope {
     // How far this pane's path bar reaches left, over the sidebar, so the
     // first pane's path starts at the window's edge.
     property int barLeft: 0
+    // Room left under the path bar for the window's tab strip.
+    property int topInset: 0
     // The columns' details column, while it shows a file, for Tab to reach.
     readonly property var details: view.item && view.item.details ? view.item.details : null
 
@@ -491,7 +493,7 @@ FocusScope {
 
         // Room for the path bar, which is drawn on top so it can reach over
         // the sidebar.
-        Item { Layout.fillWidth: true; implicitHeight: pathBar.implicitHeight }
+        Item { Layout.fillWidth: true; implicitHeight: pathBar.implicitHeight + pane.topInset }
         // Work that ends within a second, as most deletes and copies do,
         // never flashes the banner: what's under way shows once it has
         // taken a second. The timer starts when the work does, so progress

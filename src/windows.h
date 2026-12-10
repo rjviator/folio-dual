@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -44,6 +46,16 @@ public:
     // put on the right.
     Q_INVOKABLE QObject *openSplit(QObject *window, const QString &folder);
     Q_INVOKABLE void closeSplit(QObject *window);
+    // A tab: one more folder pane in the window, with its own folder,
+    // history and selection, starting at `folder`. Main.qml puts it on the
+    // left or right and shows one of each side's at a time.
+    Q_INVOKABLE QObject *openTab(QObject *window, const QString &folder);
+    // Closes a tab made by openTab() or openSplit().
+    Q_INVOKABLE void closeTab(QObject *window, QObject *pane);
+    // A launch that named no folder brings back the tabs of the last
+    // window closed: main() says so, and the first window takes it up.
+    void setRestore(bool restore) { m_restore = restore; }
+    Q_INVOKABLE bool takeRestore() { return std::exchange(m_restore, false); }
 
 private:
     struct Pane {
@@ -57,12 +69,14 @@ private:
     struct Window {
         Pane main;
         Pane split;
+        QList<Pane> tabs;
     };
     Pane makePane(QQmlComponent &component, QQmlContext *parent, QObject *chooser = nullptr);
     Window *find(QObject *window);
     void release(Pane &pane);
     void close(QObject *window);
 
+    bool m_restore = false;
     QQmlEngine *m_engine;
     Plugins *m_plugins;
     Places *m_places;

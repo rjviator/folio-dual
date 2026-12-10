@@ -100,6 +100,9 @@ Item {
         case "audio": return "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"
         case "check": return "M5 12l5 5 9-10"
         case "close": return "M6 6l12 12M18 6L6 18"
+        case "plus": return "M12 5v14M5 12h14"
+        case "tabset": return "M4 9h16v10H4zM7 6h10"
+        case "preview": return "M4 5h16v14H4zM4 13h16"
         default: return page()
         }
     }

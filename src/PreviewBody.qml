@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Window
 import "Format.js" as Format
 
 // The look at one file itself, whatever shows it: a picture at full size, a
@@ -92,7 +93,7 @@ Item {
                 const item = previewer.item
                 quick.source = previewer.viewer === "image" && item.path && !item.mime.startsWith("image/svg")
                                && !/@[2-9]x\.[^.]+$/.test(item.path)
-                               ? Format.cachedPreview(item.path, item.modified, win.width, win.height) : ""
+                               ? Format.cachedPreview(item.path, item.modified, win.Window.width, win.Window.height) : ""
                 if (quick.status === Image.Loading)
                     headStart.start()
                 else

@@ -389,6 +389,7 @@ int main(int argc, char *argv[]) {
         return app.exec();
     }
 
+    windows->setRestore(target.isEmpty());
     QString select;
     const QString start = Windows::startPath(target, &select);
     if (!windows->open(start, select))

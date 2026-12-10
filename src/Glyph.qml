@@ -104,6 +104,7 @@ Item {
         case "tabset": return "M4 9h16v10H4zM7 6h10"
         case "preview": return "M4 5h16v14H4zM4 13h16"
         case "split": return "M4 5h16v14H4zM12 5v14"
+        case "split-rows": return "M4 5h16v14H4zM4 12h16"
         default: return page()
         }
     }

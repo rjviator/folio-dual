@@ -8198,6 +8198,20 @@ private slots:
         drag(QPoint(tabX("left", 0), y), QPoint(1200, 500));
         QVERIFY(!w->property("split").toBool());
 
+        // The split button goes round: side by side, stacked, one pane.
+        eval("toggleSplit()");
+        QTRY_VERIFY(w->property("split").toBool());
+        QQuickItem *right = w->property("rightPane").value<QQuickItem *>();
+        QVERIFY(right);
+        QTRY_VERIFY(right->mapToScene(QPointF(0, 0)).x() > f.leftPane->mapToScene(QPointF(0, 0)).x() + 200);
+        eval("toggleSplit()");
+        QVERIFY(w->property("stacked").toBool());
+        QTRY_VERIFY(right->mapToScene(QPointF(0, 0)).y() > f.leftPane->mapToScene(QPointF(0, 0)).y() + 200);
+        QCOMPARE(qRound(right->width()), qRound(f.leftPane->width()));
+        eval("toggleSplit()");
+        QTRY_VERIFY(!w->property("split").toBool());
+        QVERIFY(!w->property("stacked").toBool());
+
         // The preview pane's top edge drags it taller.
         w->setProperty("previewHeight", 300);
         w->setProperty("previewShown", true);

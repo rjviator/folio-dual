@@ -207,11 +207,12 @@ Rectangle {
             visible: strip.last
             implicitWidth: Math.round(30 * theme.textScale)
             implicitHeight: Math.round(30 * theme.textScale)
-            glyph: "split"
+            glyph: !!strip.host && strip.host.split && strip.host.stacked ? "split-rows" : "split"
             glyphSize: 15
             quiet: true
             active: !!strip.host && strip.host.split
-            text: !!strip.host && strip.host.split ? qsTr("Close the second pane") : qsTr("Two panes side by side (Ctrl+Alt+N)")
+            text: !strip.host || !strip.host.split ? qsTr("Two panes side by side (Ctrl+Alt+N)")
+                : strip.host.stacked ? qsTr("Close the second pane") : qsTr("Stack the panes, one above the other")
             onClicked: strip.host.toggleSplit()
         }
         IconButton {

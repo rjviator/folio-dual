@@ -84,6 +84,8 @@ ApplicationWindow {
     // The right side's pane while the window is split.
     readonly property var rightPane: rightTabs.length > 0 ? rightTabs[Math.min(rightIndex, rightTabs.length - 1)] : null
     readonly property bool split: rightPane !== null
+    // The second pane goes beside the first, or (stacked) under it.
+    property bool stacked: false
     // The window's own pane can't be let go as the tabs made later can: once
     // its tab is closed it waits out of sight for the next tab on the left.
     property bool leftPaneSpare: false
@@ -118,6 +120,7 @@ ApplicationWindow {
         property alias zoom: win.zoom
         property alias previewShown: win.previewShown
         property alias previewHeight: win.previewHeight
+        property alias stacked: win.stacked
         property alias tabSets: win.tabSetsJson
         property alias session: win.sessionJson
     }
@@ -220,11 +223,18 @@ ApplicationWindow {
         while (rightTabs.length > 0)
             closeTabAt("right", rightTabs.length - 1)
     }
+    // The split button goes round: one pane, two side by side, two
+    // stacked, and back to one.
     function toggleSplit() {
-        if (split)
-            closeSplit()
-        else
+        if (!split) {
+            stacked = false
             openSplit()
+        } else if (!stacked) {
+            stacked = true
+        } else {
+            closeSplit()
+            stacked = false
+        }
     }
 
     // Tabs drag: along their own side to change their order, and onto the
@@ -287,8 +297,10 @@ ApplicationWindow {
                    ? (fromSide === "right" ? "left" : "right") : ""
         }
         const p = leftHost.mapFromItem(null, x, y)
-        return p.x >= leftHost.width / 2 && p.x < leftHost.width
-               && p.y >= content.barHeight + tabStripHeight && p.y < leftHost.height ? "right" : ""
+        const top = content.barHeight + tabStripHeight
+        if (p.x < 0 || p.x >= leftHost.width || p.y < top || p.y >= leftHost.height)
+            return ""
+        return (stacked ? p.y >= (top + leftHost.height) / 2 : p.x >= leftHost.width / 2) ? "right" : ""
     }
     function stripFor(side) { return side === "right" ? rightStrip : leftStrip }
 
@@ -296,7 +308,7 @@ ApplicationWindow {
     function snapshot() {
         const tab = p => ({ path: p.paneBackend.path, view: p.viewMode })
         return { left: leftTabs.map(tab), leftIndex: leftIndex, right: rightTabs.map(tab), rightIndex: rightIndex,
-                 preview: previewShown }
+                 preview: previewShown, stacked: stacked }
     }
     function restore(snap) {
         if (!snap || !snap.left)
@@ -306,6 +318,7 @@ ApplicationWindow {
         while (leftTabs.length > 1)
             closeTabAt("left", leftTabs.length - 1)
         const left = snap.left.length > 0 ? snap.left : [{ path: places.home }]
+        stacked = !!snap.stacked
         leftCurrent.paneBackend.navigate(left[0].path)
         if (left[0].view)
             leftCurrent.viewMode = left[0].view
@@ -450,16 +463,21 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
-                RowLayout {
+                GridLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 0
+                    rowSpacing: 0
+                    columnSpacing: 0
+                    flow: win.stacked ? GridLayout.TopToBottom : GridLayout.LeftToRight
+                    columns: 3
+                    rows: 3
 
                     Item {
                         id: leftHost
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
+                        Layout.preferredHeight: 1
 
                         FolderPane {
                             id: leftPane
@@ -480,9 +498,10 @@ ApplicationWindow {
                         // right half, which becomes a second pane.
                         Rectangle {
                             visible: win.tabDropSide === "left" || (win.tabDropSide === "right" && !win.split)
-                            x: win.tabDropSide === "left" ? 0 : parent.width / 2
-                            y: content.barHeight
-                            width: win.tabDropSide === "left" ? parent.width : parent.width / 2
+                            readonly property bool half: win.tabDropSide !== "left"
+                            x: half && !win.stacked ? parent.width / 2 : 0
+                            y: half && win.stacked ? (content.barHeight + parent.height) / 2 : content.barHeight
+                            width: half && !win.stacked ? parent.width / 2 : parent.width
                             height: parent.height - y
                             z: 20
                             color: Qt.alpha(theme.accent, 0.10)
@@ -495,13 +514,31 @@ ApplicationWindow {
                     // openSplit() puts the right pane of a split here. Between the
                     // panes the divider runs up through the top bar, so each path
                     // reads as belonging to the files below it.
-                    Rectangle { visible: win.split; Layout.fillHeight: true; implicitWidth: 1; color: Qt.alpha(theme.foreground, 0.12) }
+                    Rectangle {
+                        visible: win.split
+                        Layout.fillHeight: !win.stacked
+                        Layout.fillWidth: win.stacked
+                        implicitWidth: 1
+                        implicitHeight: 1
+                        color: Qt.alpha(theme.foreground, win.stacked ? 0.22 : 0.12)
+                    }
                     Item {
                         id: splitHost
                         visible: win.split
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         Layout.preferredWidth: 1
+                        Layout.preferredHeight: 1
+
+                        // Stacked, the lower pane's path has no top bar
+                        // behind it, so it gets one of its own.
+                        Rectangle {
+                            visible: win.stacked
+                            width: parent.width
+                            height: content.barHeight
+                            color: theme.background
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.12) }
+                        }
 
                         TabStrip {
                             id: rightStrip

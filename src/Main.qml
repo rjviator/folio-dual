@@ -149,12 +149,14 @@ ApplicationWindow {
             pane = leftPane
             leftPaneSpare = false
             adopt(pane, "left")
-            pane.paneBackend.navigate(folder)
+            pane.paneBackend.startOver(folder)
         } else {
             pane = windows.openTab(win, folder)
             if (!pane)
                 return null
             adopt(pane, side)
+            // Each tab has its own view; the window remembers its own pane's.
+            pane.keepsView = false
         }
         if (from) {
             pane.viewMode = from.viewMode
@@ -377,10 +379,13 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; enabled: win.helpVisible; onActivated: win.helpVisible = false }
     Shortcut { sequence: "Ctrl+Alt+N"; enabled: !win.typing; onActivated: win.openSplit() }
     readonly property bool tabKeys: !chooser && !!activePane && !activePane.modalOpen
+    // In a file chooser there are no tabs, and Ctrl+W closes its split as it did.
     Shortcut {
         sequence: "Ctrl+W"
-        enabled: win.tabKeys && (win.activeSide === "right" || win.leftTabs.length > 1)
-        onActivated: win.closeTabAt(win.activeSide, win.activeSide === "right" ? win.rightIndex : win.leftIndex)
+        enabled: !!win.activePane && !win.activePane.modalOpen && !(win.rightPane && win.rightPane.modalOpen)
+                 && (chooser ? win.split : win.activeSide === "right" || win.leftTabs.length > 1)
+        onActivated: chooser ? win.closeSplit()
+                             : win.closeTabAt(win.activeSide, win.activeSide === "right" ? win.rightIndex : win.leftIndex)
     }
     Shortcut { sequence: "Ctrl+T"; enabled: win.tabKeys && !win.typing; onActivated: win.newTab(win.activeSide, win.activePane.paneBackend.path, win.activePane) }
     Shortcut { sequence: "Ctrl+Tab"; enabled: win.tabKeys; onActivated: win.stepTab(1) }
@@ -490,6 +495,7 @@ ApplicationWindow {
                             barLeft: sidebar.width + 1
                             sharedBar: win.stacked && win.split
                             topInset: win.tabStripHeight
+                            keepsView: true
                             visible: win.leftCurrent === leftPane
                             focus: true
                         }

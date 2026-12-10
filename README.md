@@ -35,11 +35,11 @@ It needs what Folio needs (Qt 6 with Quick and Pdf, CMake), plus LibreOffice for
 
 ## Status
 
-This is a personal fork, kept working on one Omarchy desktop and shared in case it is useful. Known gaps:
+This is a personal fork, kept working on one Omarchy desktop and shared in case it is useful. The Office previews and the tabs are offered upstream as [omacom/folio#502](https://github.com/omacom/folio/pull/502) and [#503](https://github.com/omacom/folio/pull/503). Known gaps:
 
 - New text is English only; Folio's other languages fall back to English for it.
 - Tab sets can be saved, opened and removed, but not renamed.
-- One of Folio's own tests fails here (`ThemeChooserTests::modalAndChooserTypingGateWindowAndPaneShortcuts`); the rest pass, with a test added for the tabs, the split and the preview pane.
+- Folio's tests pass, with tests added for the tabs, the split, the preview pane and the Office conversion.
 - The preview pane renders in the file manager's own process, so a file that crashes a decoder takes the window with it. The Space preview is still a separate process.
 
 Folio Dual is not affiliated with Omarchy or its authors. What follows is Folio's own README.

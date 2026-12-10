@@ -137,7 +137,9 @@ ApplicationWindow {
         if (side === "left")
             pane.barLeft = Qt.binding(() => sidebar.width + 1)
         else
-            pane.barLeft = 0
+            pane.barLeft = Qt.binding(() => win.stacked ? sidebar.width + 1 : 0)
+        pane.sharedBar = Qt.binding(() => win.stacked && win.split)
+        pane.barTop = Qt.binding(() => side === "right" && win.stacked ? splitHost.y : 0)
         pane.visible = Qt.binding(() => side === "right" ? win.rightPane === pane : win.leftCurrent === pane)
     }
     // Ctrl+T: another tab on a side, starting at `folder`.
@@ -293,7 +295,8 @@ ApplicationWindow {
         if (split) {
             const other = fromSide === "right" ? leftHost : splitHost
             const p = other.mapFromItem(null, x, y)
-            return p.x >= 0 && p.x < other.width && p.y >= content.barHeight && p.y < other.height
+            const top = other === splitHost ? content.rightBarHeight : content.barHeight
+            return p.x >= 0 && p.x < other.width && p.y >= top && p.y < other.height
                    ? (fromSide === "right" ? "left" : "right") : ""
         }
         const p = leftHost.mapFromItem(null, x, y)
@@ -435,7 +438,9 @@ ApplicationWindow {
         Keys.onEscapePressed: chooser.cancel()
 
         // The bar across the top; the panes' path bars draw over it.
-        readonly property int barHeight: Math.round(60 * theme.textScale)
+        readonly property int barHeight: Math.round(46 * theme.textScale)
+        // The lower of two stacked panes has no bar of its own.
+        readonly property int rightBarHeight: win.stacked ? 0 : barHeight
         Rectangle {
             width: parent.width
             height: parent.barHeight
@@ -483,6 +488,7 @@ ApplicationWindow {
                             id: leftPane
                             anchors.fill: parent
                             barLeft: sidebar.width + 1
+                            sharedBar: win.stacked && win.split
                             topInset: win.tabStripHeight
                             visible: win.leftCurrent === leftPane
                             focus: true
@@ -530,26 +536,16 @@ ApplicationWindow {
                         Layout.preferredWidth: 1
                         Layout.preferredHeight: 1
 
-                        // Stacked, the lower pane's path has no top bar
-                        // behind it, so it gets one of its own.
-                        Rectangle {
-                            visible: win.stacked
-                            width: parent.width
-                            height: content.barHeight
-                            color: theme.background
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.alpha(theme.foreground, 0.12) }
-                        }
-
                         TabStrip {
                             id: rightStrip
                             side: "right"
-                            y: content.barHeight
+                            y: content.rightBarHeight
                             width: parent.width
                             z: 5
                         }
                         Rectangle {
                             visible: win.tabDropSide === "right" && win.split
-                            y: content.barHeight
+                            y: content.rightBarHeight
                             width: parent.width
                             height: parent.height - y
                             z: 20

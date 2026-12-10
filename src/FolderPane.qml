@@ -44,6 +44,12 @@ FocusScope {
     property int barLeft: 0
     // Room left under the path bar for the window's tab strip.
     property int topInset: 0
+    // Stacked panes share the window's one path bar: each pane's own is
+    // drawn there (barTop is how far up that is), and only the active
+    // pane's shows. A pane whose bar is away keeps no room for it.
+    property bool sharedBar: false
+    property real barTop: 0
+    readonly property real barRoom: barTop > 0 ? 0 : pathBar.implicitHeight
     // The columns' details column, while it shows a file, for Tab to reach.
     readonly property var details: view.item && view.item.details ? view.item.details : null
 
@@ -494,7 +500,7 @@ FocusScope {
 
         // Room for the path bar, which is drawn on top so it can reach over
         // the sidebar.
-        Item { Layout.fillWidth: true; implicitHeight: pathBar.implicitHeight + pane.topInset }
+        Item { Layout.fillWidth: true; implicitHeight: pane.barRoom + pane.topInset }
         // Work that ends within a second, as most deletes and copies do,
         // never flashes the banner: what's under way shows once it has
         // taken a second. The timer starts when the work does, so progress
@@ -926,6 +932,9 @@ FocusScope {
     PathBar {
         id: pathBar
         x: LayoutMirroring.enabled ? 0 : -pane.barLeft
+        y: -pane.barTop
+        z: 6
+        visible: !pane.sharedBar || pane.active
         width: pane.barLeft + pane.width
         onEditDone: pane.focusView()
         closable: pane.closable
@@ -962,7 +971,8 @@ FocusScope {
     // With two panes, a line along the top marks the one keys go to.
     Rectangle {
         visible: !!pane.host && pane.host.split
-        y: pathBar.height - 1
+        y: Math.max(0, pane.barRoom - 1)
+        z: 7
         width: parent.width
         height: 2
         color: pane.active ? theme.accent : "transparent"

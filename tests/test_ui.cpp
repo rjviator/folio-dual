@@ -8208,6 +8208,13 @@ private slots:
         QVERIFY(w->property("stacked").toBool());
         QTRY_VERIFY(right->mapToScene(QPointF(0, 0)).y() > f.leftPane->mapToScene(QPointF(0, 0)).y() + 200);
         QCOMPARE(qRound(right->width()), qRound(f.leftPane->width()));
+        if (qEnvironmentVariableIsSet("FOLIO_GRAB")) {
+            QTest::qWait(300);
+            w->grabWindow().save(qEnvironmentVariable("FOLIO_GRAB") + "/stack-lower.png");
+            QMetaObject::invokeMethod(f.leftPane, "focusView");
+            QTest::qWait(300);
+            w->grabWindow().save(qEnvironmentVariable("FOLIO_GRAB") + "/stack-upper.png");
+        }
         eval("toggleSplit()");
         QTRY_VERIFY(!w->property("split").toBool());
         QVERIFY(!w->property("stacked").toBool());

@@ -90,20 +90,46 @@ Rectangle {
         }
     }
 
-    // The top edge drags.
-    MouseArea {
+    // The top edge drags, by a grip that shows where. Double-clicked, it
+    // goes between a short pane and a tall one.
+    signal tallRequested()
+    Item {
+        id: grip
         anchors.left: parent.left
         anchors.right: parent.right
-        y: -3
-        height: 7
-        cursorShape: Qt.SizeVerFCursor
-        preventStealing: true
-        property real startY: 0
-        property real startHeight: 0
-        onPressed: mouse => { startY = mapToGlobal(mouse.x, mouse.y).y; startHeight = band.height }
-        onPositionChanged: mouse => {
-            if (pressed)
-                band.resized(Math.max(160, startHeight - (mapToGlobal(mouse.x, mouse.y).y - startY)))
+        y: -6
+        height: 16
+        z: 10
+
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 9
+            width: 56
+            height: 4
+            radius: 2
+            color: Qt.alpha(theme.foreground, gripArea.containsMouse || gripArea.pressed ? 0.55 : 0.25)
+        }
+        Rectangle {
+            visible: gripArea.containsMouse || gripArea.pressed
+            y: 6
+            width: parent.width
+            height: 2
+            color: Qt.alpha(theme.accent, 0.7)
+        }
+        MouseArea {
+            id: gripArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.SizeVerCursor
+            preventStealing: true
+            property real startY: 0
+            property real startHeight: 0
+            onPressed: mouse => { startY = mapToItem(null, mouse.x, mouse.y).y; startHeight = band.height }
+            onPositionChanged: mouse => {
+                if (pressed)
+                    band.resized(Math.max(160, startHeight - (mapToItem(null, mouse.x, mouse.y).y - startY)))
+            }
+            onDoubleClicked: band.tallRequested()
         }
     }
 }

@@ -133,6 +133,8 @@ ApplicationWindow {
         pane.topInset = Qt.binding(() => win.tabStripHeight)
         if (side === "left")
             pane.barLeft = Qt.binding(() => sidebar.width + 1)
+        else
+            pane.barLeft = 0
         pane.visible = Qt.binding(() => side === "right" ? win.rightPane === pane : win.leftCurrent === pane)
     }
     // Ctrl+T: another tab on a side, starting at `folder`.
@@ -141,6 +143,7 @@ ApplicationWindow {
         if (side === "left" && leftPaneSpare) {
             pane = leftPane
             leftPaneSpare = false
+            adopt(pane, "left")
             pane.paneBackend.navigate(folder)
         } else {
             pane = windows.openTab(win, folder)
@@ -217,6 +220,77 @@ ApplicationWindow {
         while (rightTabs.length > 0)
             closeTabAt("right", rightTabs.length - 1)
     }
+    function toggleSplit() {
+        if (split)
+            closeSplit()
+        else
+            openSplit()
+    }
+
+    // Tabs drag: along their own side to change their order, and onto the
+    // other side to move there. One dragged to the right half of a window
+    // that isn't split splits it.
+    property string tabDropSide: ""
+    function moveTab(side, from, to) {
+        const tabs = (side === "right" ? rightTabs : leftTabs).slice()
+        if (from === to || from < 0 || to < 0 || from >= tabs.length || to >= tabs.length)
+            return
+        const shown = tabs[side === "right" ? rightIndex : leftIndex]
+        const pane = tabs.splice(from, 1)[0]
+        tabs.splice(to, 0, pane)
+        if (side === "right") {
+            rightTabs = tabs
+            rightIndex = tabs.indexOf(shown)
+        } else {
+            leftTabs = tabs
+            leftIndex = tabs.indexOf(shown)
+        }
+    }
+    function moveTabAcross(fromSide, index, toIndex) {
+        const from = fromSide === "right" ? rightTabs : leftTabs
+        const pane = from[index]
+        // The left side keeps a tab.
+        if (!pane || (fromSide === "left" && from.length < 2))
+            return
+        const toSide = fromSide === "right" ? "left" : "right"
+        const rest = from.filter(p => p !== pane)
+        const dest = (toSide === "right" ? rightTabs : leftTabs).slice()
+        const at = toIndex < 0 || toIndex > dest.length ? dest.length : toIndex
+        dest.splice(at, 0, pane)
+        const was = fromSide === "right" ? rightIndex : leftIndex
+        const next = Math.max(0, was > index ? was - 1 : Math.min(was, rest.length - 1))
+        adopt(pane, toSide)
+        if (fromSide === "right") {
+            rightTabs = rest
+            rightIndex = next
+            leftTabs = dest
+            leftIndex = at
+        } else {
+            leftTabs = rest
+            leftIndex = next
+            rightTabs = dest
+            rightIndex = at
+        }
+        activePane = pane
+        pane.focusView()
+    }
+    // Which side a tab dragged from `fromSide` would move to if let go at
+    // this point of the window, or none.
+    function tabDropTarget(fromSide, x, y) {
+        const tabs = fromSide === "right" ? rightTabs : leftTabs
+        if (fromSide === "left" && tabs.length < 2)
+            return ""
+        if (split) {
+            const other = fromSide === "right" ? leftHost : splitHost
+            const p = other.mapFromItem(null, x, y)
+            return p.x >= 0 && p.x < other.width && p.y >= content.barHeight && p.y < other.height
+                   ? (fromSide === "right" ? "left" : "right") : ""
+        }
+        const p = leftHost.mapFromItem(null, x, y)
+        return p.x >= leftHost.width / 2 && p.x < leftHost.width
+               && p.y >= content.barHeight + tabStripHeight && p.y < leftHost.height ? "right" : ""
+    }
+    function stripFor(side) { return side === "right" ? rightStrip : leftStrip }
 
     // What's open, to keep as a tab set or for the next launch.
     function snapshot() {
@@ -396,10 +470,25 @@ ApplicationWindow {
                             focus: true
                         }
                         TabStrip {
+                            id: leftStrip
                             side: "left"
                             y: content.barHeight
                             width: parent.width
                             z: 5
+                        }
+                        // Where a dragged tab would land: this side, or the
+                        // right half, which becomes a second pane.
+                        Rectangle {
+                            visible: win.tabDropSide === "left" || (win.tabDropSide === "right" && !win.split)
+                            x: win.tabDropSide === "left" ? 0 : parent.width / 2
+                            y: content.barHeight
+                            width: win.tabDropSide === "left" ? parent.width : parent.width / 2
+                            height: parent.height - y
+                            z: 20
+                            color: Qt.alpha(theme.accent, 0.10)
+                            border.width: 2
+                            border.color: theme.accent
+                            radius: Math.min(6, theme.radius)
                         }
                     }
 
@@ -415,10 +504,22 @@ ApplicationWindow {
                         Layout.preferredWidth: 1
 
                         TabStrip {
+                            id: rightStrip
                             side: "right"
                             y: content.barHeight
                             width: parent.width
                             z: 5
+                        }
+                        Rectangle {
+                            visible: win.tabDropSide === "right" && win.split
+                            y: content.barHeight
+                            width: parent.width
+                            height: parent.height - y
+                            z: 20
+                            color: Qt.alpha(theme.accent, 0.10)
+                            border.width: 2
+                            border.color: theme.accent
+                            radius: Math.min(6, theme.radius)
                         }
                     }
                 }
@@ -432,6 +533,7 @@ ApplicationWindow {
                     Layout.preferredHeight: active ? Math.max(160, Math.min(win.previewHeight, win.height - Math.round(260 * theme.textScale))) : 0
                     sourceComponent: PreviewBand {
                         onResized: height => win.previewHeight = height
+                        onTallRequested: win.previewHeight = win.previewHeight > win.height * 0.45 ? 300 : Math.round(win.height * 0.62)
                         onCloseRequested: win.previewShown = false
                     }
                 }

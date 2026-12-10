@@ -15,6 +15,19 @@ Rectangle {
     readonly property bool activeSide: !!host && host.activeSide === side
     // The last tab on the left can't be closed; the last on the right closes the split.
     readonly property bool closable: side === "right" || tabs.length > 1
+    // The window's own buttons (split, tab sets, preview) sit once, at the
+    // far end: on the right side's strip while there is one.
+    readonly property bool last: !!host && (side === "right" || !host.split)
+    // The tab being dragged, by where it is now.
+    property int dragIndex: -1
+
+    // The tab at a point of the window, for a tab dropped from the other side.
+    function indexAtScene(x, y) {
+        const p = list.mapFromItem(null, x, y)
+        if (p.y < 0 || p.y >= list.height)
+            return -1
+        return list.indexAt(p.x + list.contentX, list.height / 2)
+    }
 
     height: host ? host.tabStripHeight : 0
     visible: height > 0
@@ -38,10 +51,61 @@ Rectangle {
         anchors.bottomMargin: 1
         spacing: 2
 
-        ListView {
-            id: list
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+
+            // A tab drags along the strip to change the order, and off it
+            // to the other side. It's the strip's drag, not the tab's: the
+            // tabs are made again each time the order changes.
+            DragHandler {
+                id: tabDrag
+                target: null
+                acceptedButtons: Qt.LeftButton
+                cursorShape: active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                property point scenePoint
+                onActiveChanged: {
+                    if (active) {
+                        strip.dragIndex = list.indexAt(centroid.pressPosition.x + list.contentX, list.height / 2)
+                        if (strip.dragIndex >= 0)
+                            strip.host.selectTab(strip.side, strip.dragIndex)
+                        return
+                    }
+                    const index = strip.dragIndex
+                    const to = strip.host.tabDropSide
+                    strip.dragIndex = -1
+                    strip.host.tabDropSide = ""
+                    if (index >= 0 && to.length > 0 && to !== strip.side) {
+                        const other = strip.host.stripFor(to)
+                        strip.host.moveTabAcross(strip.side, index, strip.host.split && other ? other.indexAtScene(scenePoint.x, scenePoint.y) : -1)
+                    }
+                }
+                onCentroidChanged: {
+                    if (!active || strip.dragIndex < 0)
+                        return
+                    scenePoint = centroid.scenePosition
+                    const to = strip.host.tabDropTarget(strip.side, scenePoint.x, scenePoint.y)
+                    strip.host.tabDropSide = to
+                    if (to.length > 0)
+                        return
+                    const over = list.indexAt(centroid.position.x + list.contentX, list.height / 2)
+                    if (over >= 0 && over !== strip.dragIndex) {
+                        strip.host.moveTab(strip.side, strip.dragIndex, over)
+                        strip.dragIndex = over
+                    }
+                }
+            }
+            WheelHandler {
+                onWheel: wheel => {
+                    const by = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x
+                    list.contentX = Math.max(0, Math.min(list.contentX - by / 2, Math.max(0, list.contentWidth - list.width)))
+                }
+            }
+
+        ListView {
+            id: list
+            anchors.fill: parent
+            interactive: false
             orientation: ListView.Horizontal
             boundsBehavior: Flickable.StopAtBounds
             clip: true
@@ -69,8 +133,21 @@ Rectangle {
                     anchors.topMargin: 5
                     anchors.bottomMargin: 4
                     radius: Math.min(6, theme.radius)
-                    color: tab.shown ? Qt.alpha(strip.activeSide ? theme.accent : theme.foreground, strip.activeSide ? 0.18 : 0.10)
+                    color: drop.lit ? Qt.alpha(theme.accent, 0.30)
+                         : tab.shown ? Qt.alpha(strip.activeSide ? theme.accent : theme.foreground, strip.activeSide ? 0.18 : 0.10)
                          : hover.hovered ? Qt.alpha(theme.foreground, 0.06) : "transparent"
+                    border.width: drop.lit || tab.index === strip.dragIndex ? 2 : 0
+                    border.color: theme.accent
+                }
+                // Files dropped on a tab land in its folder; held over it,
+                // they bring the tab forward.
+                ItemDrop {
+                    id: drop
+                    folder: tab.modelData && tab.modelData.paneBackend && tab.modelData.paneBackend.path.startsWith("/")
+                            ? tab.modelData.paneBackend.path : ""
+                    ops: tab.modelData ? tab.modelData.paneFileOps : null
+                    springs: !tab.shown
+                    onOpened: strip.host.selectTab(strip.side, tab.index)
                 }
                 RowLayout {
                     anchors.fill: parent
@@ -112,6 +189,7 @@ Rectangle {
                 }
             }
         }
+        }
 
         IconButton {
             implicitWidth: Math.round(30 * theme.textScale)
@@ -126,7 +204,19 @@ Rectangle {
             }
         }
         IconButton {
+            visible: strip.last
+            implicitWidth: Math.round(30 * theme.textScale)
+            implicitHeight: Math.round(30 * theme.textScale)
+            glyph: "split"
+            glyphSize: 15
+            quiet: true
+            active: !!strip.host && strip.host.split
+            text: !!strip.host && strip.host.split ? qsTr("Close the second pane") : qsTr("Two panes side by side (Ctrl+Alt+N)")
+            onClicked: strip.host.toggleSplit()
+        }
+        IconButton {
             id: setsButton
+            visible: strip.last
             implicitWidth: Math.round(30 * theme.textScale)
             implicitHeight: Math.round(30 * theme.textScale)
             glyph: "tabset"
@@ -137,6 +227,7 @@ Rectangle {
             onClicked: setsMenu.popup(setsButton, 0, setsButton.height + 2)
         }
         IconButton {
+            visible: strip.last
             implicitWidth: Math.round(30 * theme.textScale)
             implicitHeight: Math.round(30 * theme.textScale)
             glyph: "preview"

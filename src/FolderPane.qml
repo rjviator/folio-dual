@@ -483,6 +483,7 @@ FocusScope {
         function onDeleteRequested(paths) { pane.confirmDelete(paths) }
         function onEmptyTrashRequested() { pane.emptyTrash() }
         function onPinRequested(path) { pane.togglePin(path) }
+        function onNewTabRequested(path) { if (pane.host && pane.host.newTab) pane.host.newTab(pane.host.sideOf(pane), path, pane) }
         function onBurnRequested(path, drive) { pane.confirmBurn(path, drive) }
         function onOpenWithRequested(path, mime) { pane.openOpenWith(path, mime) }
     }

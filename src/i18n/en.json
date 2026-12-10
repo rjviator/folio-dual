@@ -547,5 +547,8 @@
   "type a name": "type a name",
   "unknown error": "unknown error",
   "unsupported security scheme": "unsupported security scheme",
-  "“%1” already exists in %2.": "“%1” already exists in %2."
+  "“%1” already exists in %2.": "“%1” already exists in %2.",
+  "Open in New Tab": "Open in New Tab",
+  "Close the second pane": "Close the second pane",
+  "Two panes side by side (Ctrl+Alt+N)": "Two panes side by side (Ctrl+Alt+N)"
 }

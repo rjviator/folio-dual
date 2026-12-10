@@ -89,10 +89,23 @@ ApplicationWindow {
     onActiveChanged: if (active && activePane) activePane.paneBackend.keepWorkingDirectory()
     onActivePaneChanged: if (active && activePane) activePane.paneBackend.keepWorkingDirectory()
 
+    // The preview pane: a look at the selected file under both folder panes,
+    // following whichever was used last. Ctrl+Shift+P shows and hides it.
+    property bool previewShown: false
+    property real previewHeight: 420
+    readonly property string lookPath: previewShown && !chooser && activePane && activePane.current
+                                       && activePane.current.path ? activePane.current.path : ""
+    // Arrowing down a folder passes files by; only the one stopped on is read.
+    onLookPathChanged: lookTimer.restart()
+    Timer { id: lookTimer; interval: 70; onTriggered: previewer.look(win.lookPath) }
+    Shortcut { sequence: "Ctrl+Shift+P"; enabled: !win.typing && !chooser; onActivated: win.previewShown = !win.previewShown }
+
     // Remembers the view between launches (~/.config/folio/folio.conf).
     Settings {
         property alias viewMode: win.viewMode
         property alias zoom: win.zoom
+        property alias previewShown: win.previewShown
+        property alias previewHeight: win.previewHeight
     }
 
     // Ctrl+Alt+N: a second pane on the right, starting where the active
@@ -190,23 +203,45 @@ ApplicationWindow {
             }
             Rectangle { Layout.topMargin: parent.parent.barHeight; Layout.fillHeight: true; implicitWidth: 1; color: Qt.alpha(theme.foreground, 0.12) }
 
-            FolderPane {
-                id: leftPane
-                barLeft: sidebar.width + 1
+            // The panes, and under them the preview pane.
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                focus: true
-            }
+                spacing: 0
 
-            // openSplit() puts the right pane of a split here. Between the
-            // panes the divider runs up through the top bar, so each path
-            // reads as belonging to the files below it.
-            Rectangle { visible: win.split; Layout.fillHeight: true; implicitWidth: 1; color: Qt.alpha(theme.foreground, 0.12) }
-            Item {
-                id: splitHost
-                visible: win.split
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 0
+
+                    FolderPane {
+                        id: leftPane
+                        barLeft: sidebar.width + 1
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        focus: true
+                    }
+
+                    // openSplit() puts the right pane of a split here. Between the
+                    // panes the divider runs up through the top bar, so each path
+                    // reads as belonging to the files below it.
+                    Rectangle { visible: win.split; Layout.fillHeight: true; implicitWidth: 1; color: Qt.alpha(theme.foreground, 0.12) }
+                    Item {
+                        id: splitHost
+                        visible: win.split
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                    }
+                }
+
+                PreviewBand {
+                    id: previewBand
+                    visible: win.previewShown && !chooser
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.max(160, Math.min(win.previewHeight, win.height - Math.round(260 * theme.textScale)))
+                    onResized: height => win.previewHeight = height
+                    onCloseRequested: win.previewShown = false
+                }
             }
         }
 

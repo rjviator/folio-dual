@@ -151,9 +151,9 @@ static PreQtArgs parsePreQtArgs(int argc, char *argv[]) {
 }
 
 static void setUp(QGuiApplication &app) {
-    app.setApplicationName("folio");
-    // Settings (the chosen view) go to ~/.config/folio/folio.conf.
-    app.setOrganizationName("folio");
+    app.setApplicationName("folio-pf");
+    // Folio PF keeps its settings apart from Folio's: ~/.config/folio-pf/folio-pf.conf.
+    app.setOrganizationName("folio-pf");
     app.setWindowIcon(QIcon::fromTheme("folio"));
     QQuickStyle::setStyle("Material");
     // Creatable too: the column view lists each folder on the way here.
@@ -239,7 +239,7 @@ static int preview(QGuiApplication &app) {
 
     // Its own app id, so window rules can float it the way Omarchy floats
     // Sushi's previewer.
-    app.setDesktopFileName("folio-preview");
+    app.setDesktopFileName("folio-pf-preview");
 
     Translator translator;
     app.installTranslator(&translator);
@@ -274,6 +274,8 @@ struct Session {
     Places places;
     Thumbnails thumbnails;
     Plugins plugins;
+    // Behind the preview pane under the folders, in every window.
+    Previewer look;
     QQmlEngine engine;
     Windows windows;
 
@@ -291,6 +293,7 @@ struct Session {
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("places", &places);
         engine.rootContext()->setContextProperty("plugins", &plugins);
+        engine.rootContext()->setContextProperty("previewer", &look);
     }
 };
 
@@ -355,7 +358,7 @@ int main(int argc, char *argv[]) {
     // Matches the window to folio.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. A chooser's windows have
     // their own, so a window rule can float them.
-    app.setDesktopFileName(chooser ? "folio-chooser" : "folio");
+    app.setDesktopFileName(chooser ? "folio-chooser" : "folio-pf");
 
     std::unique_ptr<Session> session;
     const auto ensureSession = [&]() -> Windows * {

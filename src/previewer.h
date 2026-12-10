@@ -91,6 +91,9 @@ public:
     // previous or next file when the preview runs on its own.
     Q_INVOKABLE void stepRow(int direction);
     Q_INVOKABLE void open();
+    // The preview pane under the folders: shows the file selected there, or
+    // nothing when nothing that can be looked at is.
+    Q_INVOKABLE void look(const QString &path);
     // Consumes the matching Ctrl+C key release on the preview window when a
     // PdfSelection is focused, so Qt's release handler does not clobber the clipboard.
     Q_INVOKABLE void suppressCopyRelease(QObject *window);

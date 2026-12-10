@@ -263,6 +263,28 @@ void Previewer::show(const QString &path) {
     relist();
 }
 
+void Previewer::look(const QString &path) {
+    if (!path.isEmpty() && path.startsWith('/') && canPreview(path)) {
+        show(path);
+        return;
+    }
+    ++*m_reading;
+    ++*m_listing;
+    if (m_office)
+        m_office->cancel();
+    m_entries.clear();
+    m_pathIndex.clear();
+    m_index = -1;
+    m_viewer.clear();
+    m_text.clear();
+    m_rendered.clear();
+    m_renderError.clear();
+    m_sheets = false;
+    m_readingText = false;
+    emit changed();
+    emit listed();
+}
+
 void Previewer::relist() {
     if (m_index < 0 || m_index >= m_entries.size())
         return;

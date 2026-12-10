@@ -48,7 +48,7 @@ bool OfficeRender::handles(const QString &mime, const QString &extension) {
 }
 
 QString OfficeRender::cacheDir() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/folio-pf/office";
+    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/folio-dual/office";
 }
 
 QString OfficeRender::cachePath(const QString &path) {
@@ -98,7 +98,7 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
     QDir().mkpath(cacheDir());
     // Its own LibreOffice profile, so a LibreOffice the owner has open is neither waited on nor disturbed.
     const QString profile = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
-                          + "/folio-pf/libreoffice";
+                          + "/folio-dual/libreoffice";
     auto out = std::make_shared<QTemporaryDir>(cacheDir() + "/render-XXXXXX");
     if (!out->isValid()) {
         m_path.clear();

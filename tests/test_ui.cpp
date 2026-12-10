@@ -8132,7 +8132,7 @@ private slots:
         QTRY_COMPARE(backend->path(), sub);
         QTRY_VERIFY(backend->folder()->selectedPaths().isEmpty());
     }
-    // Folio PF: tabs drag along their strip to change order, and to the
+    // Folio Dual: tabs drag along their strip to change order, and to the
     // other half of the window to move sides; the preview pane's grip
     // drags it taller.
     void tabsDragToReorderAndMoveSides()

@@ -1,3 +1,51 @@
+# Folio Dual
+
+Folio Dual is a fork of [Files (`folio`)](https://github.com/omacom/folio), Omarchy's file manager, for people who miss a dual-pane browser with tabs. Everything Folio does is still here; the fork adds:
+
+- **Tabs on each pane.** Ctrl+T opens one, Ctrl+W closes it, Ctrl+Tab and Alt+1…9 move between them. Drag a tab to reorder it, onto the other pane to move it there, or onto the far half of the window to split. Files dropped on a tab land in its folder. Right-click a folder for **Open in New Tab**.
+- **Two panes, side by side or stacked.** The split button at the end of the tab strip goes round: one pane, left and right, top and bottom. Stacked panes share the one path bar, which follows the pane in use.
+- **A preview pane** under both panes (Ctrl+Shift+P) that shows the file selected in whichever pane was used last. Drag its top edge to size it; double-click the grip for short or tall.
+- **Word, Excel and PowerPoint previews**, in the pane and in the Space preview. Workbooks show each sheet as a tab along the bottom. This needs LibreOffice installed (`soffice` on the path); the first look at a file takes a few seconds while it is converted, and later looks come from `~/.cache/folio-dual`.
+- **Tab sets**: name the tabs open on both sides and bring them back later, from the stacked-pages button in the tab strip.
+- **The last session's tabs** come back on a launch that names no folder.
+- **Density settings** in `~/.config/folio-dual/folio-dual.conf`, read at launch: `textScale` (text size for this app alone), `density` (height of rows, tabs and the path bar beside their text) and `sidebarDensity`. Each is a factor, 1 being Folio's own.
+
+It installs beside Folio rather than over it: the app id is `folio-dual`, and its settings are its own. Pins, plugins and thumbnails are shared with Folio.
+
+## Building
+
+```sh
+bin/build                      # compiles build/folio
+install -m755 build/folio ~/.local/bin/folio-dual
+```
+
+Then add a launcher, `~/.local/share/applications/folio-dual.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Folio Dual
+Exec=folio-dual %U
+Icon=folio
+StartupWMClass=folio-dual
+MimeType=inode/directory;
+```
+
+It needs what Folio needs (Qt 6 with Quick and Pdf, CMake), plus LibreOffice for the Office previews.
+
+## Status
+
+This is a personal fork, kept working on one Omarchy desktop and shared in case it is useful. Known gaps:
+
+- New text is English only; Folio's other languages fall back to English for it.
+- Tab sets can be saved, opened and removed, but not renamed.
+- One of Folio's own tests fails here (`ThemeChooserTests::modalAndChooserTypingGateWindowAndPaneShortcuts`); the rest pass, with a test added for the tabs, the split and the preview pane.
+- The preview pane renders in the file manager's own process, so a file that crashes a decoder takes the window with it. The Space preview is still a separate process.
+
+Folio Dual is not affiliated with Omarchy or its authors. What follows is Folio's own README.
+
+---
+
 # Files
 
 ![Files showing a folder of photos in the grid](docs/grid.png)

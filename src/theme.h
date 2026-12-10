@@ -43,7 +43,7 @@ class Theme : public QObject {
     // the application's font at its own size.
     Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY fontChanged)
     Q_PROPERTY(qreal textScale READ textScale NOTIFY fontChanged)
-    // Folio PF: how tall rows, tabs and the path bar are beside their text
+    // Folio Dual: how tall rows, tabs and the path bar are beside their text
     // (1 is Folio's own), from `density` in the settings. `textScale` there
     // multiplies the desktop's text size for this app alone.
     Q_PROPERTY(qreal density READ density CONSTANT)

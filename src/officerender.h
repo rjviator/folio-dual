@@ -8,7 +8,7 @@
 // Word, Excel and PowerPoint files (and their OpenDocument cousins) have no
 // viewer of their own: LibreOffice renders them to a PDF in the background,
 // as Sushi does for Nautilus, and the PDF viewer shows that. The PDFs are
-// kept in ~/.cache/folio-pf/office, named by the file's path, size and time,
+// kept in ~/.cache/folio-dual/office, named by the file's path, size and time,
 // so looking at a document again is instant.
 class OfficeRender : public QObject {
     Q_OBJECT

@@ -410,6 +410,11 @@ qreal Theme::density() const {
     return value;
 }
 
+qreal Theme::sidebarDensity() const {
+    static const qreal value = setting("sidebarDensity");
+    return value;
+}
+
 qreal Theme::effectiveTextScale(qreal fixedPoints) const {
     const QString userShell = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/omarchy/shell.toml";
     if (const qreal scale = shellTextScale(userShell); scale > 0)

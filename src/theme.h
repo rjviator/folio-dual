@@ -47,6 +47,7 @@ class Theme : public QObject {
     // (1 is Folio's own), from `density` in the settings. `textScale` there
     // multiplies the desktop's text size for this app alone.
     Q_PROPERTY(qreal density READ density CONSTANT)
+    Q_PROPERTY(qreal sidebarDensity READ sidebarDensity CONSTANT)
 
 public:
     // `events` is Hyprland's event socket; with neither it nor `hyprctl`
@@ -78,6 +79,7 @@ public:
     QString fontFamily() const { return m_fontFamily; }
     qreal textScale() const { return m_textScale; }
     qreal density() const;
+    qreal sidebarDensity() const;
     static qreal setting(const char *key);
 
     // Follows the system's fixed-width font from now on, as the application's

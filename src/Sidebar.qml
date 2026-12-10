@@ -309,9 +309,9 @@ Rectangle {
     }
 
     component SectionLabel: FolioText {
-        Layout.topMargin: 21
+        Layout.topMargin: Math.round(21 * theme.sidebarDensity)
         Layout.leftMargin: 14
-        Layout.bottomMargin: 6
+        Layout.bottomMargin: Math.round(6 * theme.sidebarDensity)
         color: theme.secondaryForeground
         size: 11
         font.letterSpacing: 1.3
@@ -365,8 +365,8 @@ Rectangle {
 
         Layout.fillWidth: true
         implicitHeight: detail.length > 0
-                        ? Math.max(44, Math.round(40 * theme.textScale), Math.ceil(implicitContentHeight) + 8)
-                        : Math.max(34, Math.round(28 * theme.textScale), Math.ceil(implicitContentHeight) + 8)
+                        ? Math.max(Math.round(44 * theme.sidebarDensity), Math.round(40 * theme.textScale * theme.sidebarDensity), Math.ceil(implicitContentHeight) + Math.round(8 * theme.sidebarDensity))
+                        : Math.max(Math.round(34 * theme.sidebarDensity), Math.round(28 * theme.textScale * theme.sidebarDensity), Math.ceil(implicitContentHeight) + Math.round(8 * theme.sidebarDensity))
         leftPadding: mirrored ? endPadding : 14
         rightPadding: mirrored ? 14 : endPadding
         hoverEnabled: true

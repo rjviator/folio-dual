@@ -89,7 +89,7 @@ ApplicationWindow {
     // The window's own pane can't be let go as the tabs made later can: once
     // its tab is closed it waits out of sight for the next tab on the left.
     property bool leftPaneSpare: false
-    readonly property int tabStripHeight: chooser ? 0 : Math.round(38 * theme.textScale)
+    readonly property int tabStripHeight: chooser ? 0 : Math.round(38 * theme.textScale * theme.density)
     // Exposed separately from `typing` so FolderPane can read chooser state
     // without a circular binding back through `activePane.typing`.
     readonly property bool chooserTyping: !!chooserBar.item && chooserBar.item.typing
@@ -438,7 +438,7 @@ ApplicationWindow {
         Keys.onEscapePressed: chooser.cancel()
 
         // The bar across the top; the panes' path bars draw over it.
-        readonly property int barHeight: Math.round(46 * theme.textScale)
+        readonly property int barHeight: Math.round(46 * theme.textScale * theme.density)
         // The lower of two stacked panes has no bar of its own.
         readonly property int rightBarHeight: win.stacked ? 0 : barHeight
         Rectangle {

@@ -47,7 +47,7 @@ Item {
     signal activated()
     signal toggled()
 
-    implicitHeight: Math.round(32 * zoom * theme.textScale)
+    implicitHeight: Math.round(32 * zoom * theme.textScale * theme.density)
 
     readonly property int metaWidth: Math.round(96 * theme.textScale)
     readonly property int leadingInset: row.tree ? 4 + row.depth * (Math.round(row.picture / 2) + 10) : 14

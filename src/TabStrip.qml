@@ -130,8 +130,8 @@ Rectangle {
 
                 Rectangle {
                     anchors.fill: parent
-                    anchors.topMargin: 5
-                    anchors.bottomMargin: 4
+                    anchors.topMargin: 3
+                    anchors.bottomMargin: 3
                     radius: Math.min(6, theme.radius)
                     color: drop.lit ? Qt.alpha(theme.accent, 0.30)
                          : tab.shown ? Qt.alpha(strip.activeSide ? theme.accent : theme.foreground, strip.activeSide ? 0.18 : 0.10)
@@ -153,8 +153,8 @@ Rectangle {
                     anchors.fill: parent
                     anchors.leftMargin: 10
                     anchors.rightMargin: 4
-                    anchors.topMargin: 5
-                    anchors.bottomMargin: 4
+                    anchors.topMargin: 3
+                    anchors.bottomMargin: 3
                     spacing: 6
                     Glyph {
                         name: "folder"

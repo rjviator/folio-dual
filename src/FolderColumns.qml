@@ -28,7 +28,7 @@ FocusScope {
     }
     readonly property int columnStep: columnWidth + 1
     onColumnStepChanged: Qt.callLater(view.revealEnd, true)
-    readonly property int rowHeight: Math.round(32 * zoom * theme.textScale)
+    readonly property int rowHeight: Math.round(32 * zoom * theme.textScale * theme.density)
     function keepCurrentInView() {
         if (here.currentIndex >= 0) {
             here.forceLayout()

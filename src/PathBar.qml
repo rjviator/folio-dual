@@ -117,7 +117,7 @@ Rectangle {
     // Transparent: the window draws one bar across the whole top, so the
     // path bars of one or two panes read as part of it.
     color: "transparent"
-    implicitHeight: Math.round(46 * theme.textScale)
+    implicitHeight: Math.round(46 * theme.textScale * theme.density)
 
     RowLayout {
         anchors.fill: parent

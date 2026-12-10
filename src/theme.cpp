@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
@@ -395,6 +396,20 @@ bool Theme::eventFilter(QObject *watched, QEvent *event) {
     return QObject::eventFilter(watched, event);
 }
 
+// A factor from the app's own settings, 1 when it has none.
+qreal Theme::setting(const char *key) {
+    if (QCoreApplication::organizationName().isEmpty() || QCoreApplication::applicationName().isEmpty())
+        return 1;
+    bool ok = false;
+    const qreal value = QSettings().value(key).toDouble(&ok);
+    return ok && value > 0 ? std::clamp(value, 0.5, 2.0) : 1;
+}
+
+qreal Theme::density() const {
+    static const qreal value = setting("density");
+    return value;
+}
+
 qreal Theme::effectiveTextScale(qreal fixedPoints) const {
     const QString userShell = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/omarchy/shell.toml";
     if (const qreal scale = shellTextScale(userShell); scale > 0)
@@ -418,7 +433,7 @@ void Theme::readSystemFont(bool reloadConfig) {
         family = resolveFamily(fixed.family());
     m_requestedFamily = fixed.family();
     m_resolvedFamily = family;
-    const qreal scale = effectiveTextScale(fixed.pointSizeF());
+    const qreal scale = effectiveTextScale(fixed.pointSizeF()) * setting("textScale");
     QFont font(family);
     font.setStyleHint(QFont::Monospace);
     font.setPixelSize(qRound(designPixels * scale));

@@ -43,6 +43,10 @@ class Theme : public QObject {
     // the application's font at its own size.
     Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY fontChanged)
     Q_PROPERTY(qreal textScale READ textScale NOTIFY fontChanged)
+    // Folio PF: how tall rows, tabs and the path bar are beside their text
+    // (1 is Folio's own), from `density` in the settings. `textScale` there
+    // multiplies the desktop's text size for this app alone.
+    Q_PROPERTY(qreal density READ density CONSTANT)
 
 public:
     // `events` is Hyprland's event socket; with neither it nor `hyprctl`
@@ -73,6 +77,8 @@ public:
     QColor folderFill() const { return m_folderFill; }
     QString fontFamily() const { return m_fontFamily; }
     qreal textScale() const { return m_textScale; }
+    qreal density() const;
+    static qreal setting(const char *key);
 
     // Follows the system's fixed-width font from now on, as the application's
     // font and through fontFamily and textScale: when the platform theme says

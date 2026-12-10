@@ -15,9 +15,6 @@ Rectangle {
     readonly property bool activeSide: !!host && host.activeSide === side
     // The last tab on the left can't be closed; the last on the right closes the split.
     readonly property bool closable: side === "right" || tabs.length > 1
-    // The tab sets' button sits once, at the far end: on the right side's
-    // strip while there is one. (Split and preview are on the path bar.)
-    readonly property bool last: !!host && (side === "right" || !host.split)
     // The tab being dragged, by where it is now.
     property int dragIndex: -1
 
@@ -226,107 +223,6 @@ Rectangle {
             onClicked: {
                 const from = strip.tabs[strip.current]
                 strip.host.newTab(strip.side, from ? from.paneBackend.path : places.home, from)
-            }
-        }
-        IconButton {
-            id: setsButton
-            visible: strip.last
-            implicitWidth: Math.round(30 * theme.textScale)
-            implicitHeight: Math.round(30 * theme.textScale)
-            glyph: "tabset"
-            glyphSize: 15
-            quiet: true
-            active: setsMenu.visible
-            text: qsTr("Tab sets")
-            onClicked: setsMenu.popup(setsButton, 0, setsButton.height + 2)
-        }
-    }
-
-    FolioMenu {
-        id: setsMenu
-        Instantiator {
-            model: strip.host ? strip.host.tabSets : []
-            delegate: FolioMenuItem {
-                required property var modelData
-                text: modelData.name
-                onTriggered: strip.host.openTabSet(modelData.name)
-            }
-            onObjectAdded: (index, object) => setsMenu.insertItem(index, object)
-            onObjectRemoved: (index, object) => setsMenu.removeItem(object)
-        }
-        MenuSeparator { visible: !!strip.host && strip.host.tabSets.length > 0; height: visible ? implicitHeight : 0 }
-        FolioMenuItem {
-            text: qsTr("Save These Tabs as a Set…")
-            onTriggered: namePrompt.ask()
-        }
-        FolioMenu {
-            id: removeMenu
-            title: qsTr("Remove a Set")
-            enabled: !!strip.host && strip.host.tabSets.length > 0
-            Instantiator {
-                model: strip.host ? strip.host.tabSets : []
-                delegate: FolioMenuItem {
-                    required property var modelData
-                    text: modelData.name
-                    onTriggered: strip.host.removeTabSet(modelData.name)
-                }
-                onObjectAdded: (index, object) => removeMenu.insertItem(index, object)
-                onObjectRemoved: (index, object) => removeMenu.removeItem(object)
-            }
-        }
-    }
-
-    // Asks what to call a tab set. A name already in use replaces that set.
-    Popup {
-        id: namePrompt
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        modal: true
-        focus: true
-        padding: 20
-        width: Math.round(380 * theme.textScale)
-        enter: null
-        exit: null
-        function ask() { nameField.text = ""; open(); nameField.forceActiveFocus() }
-        function accept() {
-            if (nameField.text.trim().length === 0)
-                return
-            strip.host.saveTabSet(nameField.text)
-            close()
-        }
-        background: Rectangle {
-            color: theme.background
-            radius: theme.radius
-            border.width: 1
-            border.color: Qt.alpha(theme.foreground, 0.18)
-        }
-        contentItem: ColumnLayout {
-            spacing: 14
-            FolioText {
-                text: qsTr("Name this tab set")
-                color: theme.brightForeground
-                size: 15
-                font.weight: Font.DemiBold
-            }
-            FolioText {
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                text: qsTr("Keeps the tabs open on both sides. A name already in use replaces that set.")
-                color: theme.secondaryForeground
-                size: 12
-            }
-            PlainField {
-                id: nameField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Name")
-                onAccepted: namePrompt.accept()
-                Keys.onEscapePressed: namePrompt.close()
-            }
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 8
-                PlainButton { text: qsTr("Cancel"); onClicked: namePrompt.close() }
-                PlainButton { text: qsTr("Save"); enabled: nameField.text.trim().length > 0; onClicked: namePrompt.accept() }
             }
         }
     }

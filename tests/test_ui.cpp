@@ -8241,6 +8241,31 @@ private slots:
         drag(edge, edge - QPoint(0, 120));
         QTRY_COMPARE(qRound(band->height()), 420);
         QCOMPARE(qRound(w->property("previewHeight").toReal()), 420);
+
+        // A tab set is one pane's tabs, and opens in the pane in use: the
+        // other pane, and the split, stay as they are.
+        eval("selectTab('left', 0)");
+        while (eval("leftTabs.length").toInt() > 1)
+            eval("closeTabAt('left', leftTabs.length - 1)");
+        eval(QStringLiteral("leftCurrent.paneBackend.navigate('%1/a')").arg(home.path()));
+        eval(QStringLiteral("newTab('left', '%1/b', leftCurrent)").arg(home.path()));
+        QTRY_COMPARE(names("left"), QStringLiteral("a,b"));
+        eval("saveTabSet('pair')");
+        eval(QStringLiteral("newTab('right', '%1/c', leftCurrent)").arg(home.path()));
+        QTRY_VERIFY(w->property("split").toBool());
+        QCOMPARE(w->property("activeSide").toString(), QStringLiteral("right"));
+        eval("openTabSet('pair')");
+        QTRY_COMPARE(names("right"), QStringLiteral("a,b"));
+        QCOMPARE(names("left"), QStringLiteral("a,b"));
+        QVERIFY(w->property("split").toBool());
+        eval(QStringLiteral("rightPane.paneBackend.navigate('%1/c')").arg(home.path()));
+        eval("selectTab('left', 0)");
+        eval("closeTabAt('left', 1)");
+        eval("openTabSet('pair')");
+        QTRY_COMPARE(names("left"), QStringLiteral("a,b"));
+        QVERIFY(w->property("split").toBool());
+        // The sets' button is on the path bar, with the split and preview buttons.
+        QVERIFY(findVisibleItem(w->contentItem(), [](QQuickItem *item) { return item->objectName() == "tabSetsButton"; }) != nullptr);
     }
 
     // Navigating with the keyboard suppresses mouse hover highlights, and

@@ -253,7 +253,6 @@
   "Home": "Home",
   "Into a folder / back out": "Into a folder / back out",
   "Keep Both": "Keep Both",
-  "Keeps the tabs open on both sides. A name already in use replaces that set.": "Keeps the tabs open on both sides. A name already in use replaces that set.",
   "Keyboard shortcuts": "Keyboard shortcuts",
   "Kind": "Kind",
   "Leave the password out of the address; enter it when asked to sign in.": "Leave the password out of the address; enter it when asked to sign in.",
@@ -554,5 +553,16 @@
   "Stack the panes, one above the other": "Stack the panes, one above the other",
   "Settings": "Settings",
   "Icons in colour": "Icons in colour",
-  "Preview pane": "Preview pane"
+  "Preview pane": "Preview pane",
+  "Keeps the tabs of the pane you're using. A name already in use replaces that set.": "Keeps the tabs of the pane you're using. A name already in use replaces that set.",
+  "Text size": "Text size",
+  "Row spacing": "Row spacing",
+  "Sidebar spacing": "Sidebar spacing",
+  "Small": "Small",
+  "Medium": "Medium",
+  "Normal": "Normal",
+  "Large": "Large",
+  "Compact": "Compact",
+  "Snug": "Snug",
+  "Roomy": "Roomy"
 }

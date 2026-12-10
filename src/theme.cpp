@@ -127,6 +127,9 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     m_fontFamily = QGuiApplication::font().family();
     if (!QCoreApplication::organizationName().isEmpty() && !QCoreApplication::applicationName().isEmpty())
         m_colorIcons = QSettings().value("colorIcons", true).toBool();
+    m_density = setting("density");
+    m_sidebarDensity = setting("sidebarDensity");
+    m_textFactor = setting("textScale");
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -445,14 +448,30 @@ qreal Theme::setting(const char *key) {
     return ok && value > 0 ? std::clamp(value, 0.5, 2.0) : 1;
 }
 
-qreal Theme::density() const {
-    static const qreal value = setting("density");
-    return value;
+// Kept with the app's settings, and taken up at once.
+static bool keep(qreal &member, qreal value, const char *key) {
+    value = std::clamp(value, 0.5, 2.0);
+    if (qFuzzyCompare(member, value))
+        return false;
+    member = value;
+    if (!QCoreApplication::organizationName().isEmpty() && !QCoreApplication::applicationName().isEmpty())
+        QSettings().setValue(key, value);
+    return true;
 }
 
-qreal Theme::sidebarDensity() const {
-    static const qreal value = setting("sidebarDensity");
-    return value;
+void Theme::setDensity(qreal value) {
+    if (keep(m_density, value, "density"))
+        emit fontChanged();
+}
+
+void Theme::setSidebarDensity(qreal value) {
+    if (keep(m_sidebarDensity, value, "sidebarDensity"))
+        emit fontChanged();
+}
+
+void Theme::setTextFactor(qreal value) {
+    if (keep(m_textFactor, value, "textScale"))
+        readSystemFont(false);
 }
 
 qreal Theme::effectiveTextScale(qreal fixedPoints) const {
@@ -478,7 +497,7 @@ void Theme::readSystemFont(bool reloadConfig) {
         family = resolveFamily(fixed.family());
     m_requestedFamily = fixed.family();
     m_resolvedFamily = family;
-    const qreal scale = effectiveTextScale(fixed.pointSizeF()) * setting("textScale");
+    const qreal scale = effectiveTextScale(fixed.pointSizeF()) * m_textFactor;
     QFont font(family);
     font.setStyleHint(QFont::Monospace);
     font.setPixelSize(qRound(designPixels * scale));

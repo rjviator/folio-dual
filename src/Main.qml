@@ -347,20 +347,43 @@ ApplicationWindow {
     readonly property var tabSets: {
         try { return JSON.parse(tabSetsJson) || [] } catch (e) { return [] }
     }
+    // A set is the tabs of one pane, the one in use when it was saved, and
+    // opens in the pane in use, in place of its tabs.
     function saveTabSet(name) {
         const clean = name.trim()
         if (clean.length === 0)
             return
+        const right = activeSide === "right" && split
         const sets = tabSets.filter(s => s.name !== clean)
-        sets.push({ name: clean, tabs: snapshot() })
+        sets.push({ name: clean, pane: (right ? rightTabs : leftTabs).map(p => ({ path: p.paneBackend.path, view: p.viewMode })),
+                    index: right ? rightIndex : leftIndex })
         sets.sort((a, b) => a.name.localeCompare(b.name))
         tabSetsJson = JSON.stringify(sets)
     }
     function removeTabSet(name) { tabSetsJson = JSON.stringify(tabSets.filter(s => s.name !== name)) }
     function openTabSet(name) {
         const set = tabSets.find(s => s.name === name)
-        if (set)
-            restore(set.tabs)
+        if (!set)
+            return
+        // (A set from before they were one pane's: both sides' tabs, in a row.)
+        const list = set.pane || (set.tabs ? (set.tabs.left || []).concat(set.tabs.right || []) : [])
+        if (list.length === 0)
+            return
+        const side = activeSide === "right" && split ? "right" : "left"
+        const tabs = () => side === "right" ? rightTabs : leftTabs
+        selectTab(side, 0)
+        while (tabs().length > 1)
+            closeTabAt(side, tabs().length - 1)
+        const first = tabs()[0]
+        first.paneBackend.navigate(list[0].path)
+        if (list[0].view)
+            first.viewMode = list[0].view
+        for (let i = 1; i < list.length; ++i) {
+            const pane = newTab(side, list[i].path, first)
+            if (pane && list[i].view)
+                pane.viewMode = list[i].view
+        }
+        selectTab(side, Math.max(0, Math.min(set.index || 0, tabs().length - 1)))
     }
     // The tabs open when the window closed come back with the next launch
     // that names no folder.

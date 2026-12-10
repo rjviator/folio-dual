@@ -24,7 +24,7 @@ Rectangle {
     property bool windowButtons: false
     readonly property var host: bar.Window.window
     readonly property bool showWindowButtons: windowButtons && !!host && host.toggleSplit !== undefined
-                                              && width >= Math.round(420 * theme.textScale)
+                                              && width >= Math.round(460 * theme.textScale)
 
     function editPath() {
         searchDelay.stop()
@@ -356,6 +356,12 @@ Rectangle {
                 active: bar.showWindowButtons && bar.host.previewShown
                 text: qsTr("Preview pane (Ctrl+Shift+P)")
                 onClicked: bar.host.previewShown = !bar.host.previewShown
+            }
+            TabSetsButton {
+                objectName: "tabSetsButton"
+                implicitWidth: Math.round(28 * theme.textScale)
+                glyphSize: 16
+                host: bar.host
             }
             Item { implicitWidth: 8; implicitHeight: 1 }
         }

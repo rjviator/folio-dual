@@ -88,8 +88,72 @@ Row {
             }
             FolioMenuItem {
                 text: qsTr("Folders first")
-                checked: !!buttons.pane.paneBackend.folder.foldersFirst
+                checked: !!buttons.pane && !!buttons.pane.paneBackend.folder.foldersFirst
                 onTriggered: buttons.pane.paneBackend.setFoldersFirst(!buttons.pane.paneBackend.folder.foldersFirst)
+            }
+            FolioMenu {
+                title: qsTr("Text size")
+                FolioMenuItem {
+                    text: qsTr("Small")
+                    checked: Math.abs(theme.textFactor - 0.8) < 0.01
+                    onTriggered: theme.textFactor = 0.8
+                }
+                FolioMenuItem {
+                    text: qsTr("Medium")
+                    checked: Math.abs(theme.textFactor - 0.9) < 0.01
+                    onTriggered: theme.textFactor = 0.9
+                }
+                FolioMenuItem {
+                    text: qsTr("Normal")
+                    checked: Math.abs(theme.textFactor - 1.0) < 0.01
+                    onTriggered: theme.textFactor = 1.0
+                }
+                FolioMenuItem {
+                    text: qsTr("Large")
+                    checked: Math.abs(theme.textFactor - 1.15) < 0.01
+                    onTriggered: theme.textFactor = 1.15
+                }
+            }
+            FolioMenu {
+                title: qsTr("Row spacing")
+                FolioMenuItem {
+                    text: qsTr("Compact")
+                    checked: Math.abs(theme.density - 0.75) < 0.01
+                    onTriggered: theme.density = 0.75
+                }
+                FolioMenuItem {
+                    text: qsTr("Snug")
+                    checked: Math.abs(theme.density - 0.85) < 0.01
+                    onTriggered: theme.density = 0.85
+                }
+                FolioMenuItem {
+                    text: qsTr("Normal")
+                    checked: Math.abs(theme.density - 1.0) < 0.01
+                    onTriggered: theme.density = 1.0
+                }
+                FolioMenuItem {
+                    text: qsTr("Roomy")
+                    checked: Math.abs(theme.density - 1.15) < 0.01
+                    onTriggered: theme.density = 1.15
+                }
+            }
+            FolioMenu {
+                title: qsTr("Sidebar spacing")
+                FolioMenuItem {
+                    text: qsTr("Compact")
+                    checked: Math.abs(theme.sidebarDensity - 0.5) < 0.01
+                    onTriggered: theme.sidebarDensity = 0.5
+                }
+                FolioMenuItem {
+                    text: qsTr("Snug")
+                    checked: Math.abs(theme.sidebarDensity - 0.75) < 0.01
+                    onTriggered: theme.sidebarDensity = 0.75
+                }
+                FolioMenuItem {
+                    text: qsTr("Normal")
+                    checked: Math.abs(theme.sidebarDensity - 1.0) < 0.01
+                    onTriggered: theme.sidebarDensity = 1.0
+                }
             }
             FolioMenuItem {
                 text: qsTr("Preview pane")

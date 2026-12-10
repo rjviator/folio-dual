@@ -53,8 +53,10 @@ class Theme : public QObject {
     Q_PROPERTY(QColor hairline READ hairline NOTIFY changed)
     // Whether an item's icon takes a colour for its kind (kindColor).
     Q_PROPERTY(bool colorIcons READ colorIcons WRITE setColorIcons NOTIFY changed)
-    Q_PROPERTY(qreal density READ density CONSTANT)
-    Q_PROPERTY(qreal sidebarDensity READ sidebarDensity CONSTANT)
+    Q_PROPERTY(qreal density READ density WRITE setDensity NOTIFY fontChanged)
+    Q_PROPERTY(qreal sidebarDensity READ sidebarDensity WRITE setSidebarDensity NOTIFY fontChanged)
+    // The app's own factor on the desktop's text size (`textScale` in the settings).
+    Q_PROPERTY(qreal textFactor READ textFactor WRITE setTextFactor NOTIFY fontChanged)
 
 public:
     // `events` is Hyprland's event socket; with neither it nor `hyprctl`
@@ -94,8 +96,12 @@ public:
     // made to read on the background; `fallback` for kinds that have none, and
     // for all of them with colorIcons off.
     Q_INVOKABLE QColor kindColor(const QString &kind, const QColor &fallback) const;
-    qreal density() const;
-    qreal sidebarDensity() const;
+    qreal density() const { return m_density; }
+    qreal sidebarDensity() const { return m_sidebarDensity; }
+    qreal textFactor() const { return m_textFactor; }
+    void setDensity(qreal value);
+    void setSidebarDensity(qreal value);
+    void setTextFactor(qreal value);
     static qreal setting(const char *key);
 
     // Follows the system's fixed-width font from now on, as the application's
@@ -141,6 +147,9 @@ private:
     QColor m_sidebarGround;
     QColor m_hairline;
     bool m_colorIcons = true;
+    qreal m_density = 1;
+    qreal m_sidebarDensity = 1;
+    qreal m_textFactor = 1;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QString m_hyprctl;

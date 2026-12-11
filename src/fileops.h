@@ -114,6 +114,11 @@ public:
     Q_INVOKABLE void cut(const QStringList &paths);
     Q_INVOKABLE void yank(const QStringList &paths);
     Q_INVOKABLE void paste(const QString &folder);
+    // Moves `paths` into `folder`, picked in a dialog, on whichever drive it
+    // is; says why not when it's themselves, where they are, or the trash.
+    Q_INVOKABLE void moveTo(const QStringList &paths, const QUrl &folder);
+    // A folder as a dialog is told of it.
+    Q_INVOKABLE static QUrl urlFor(const QString &path) { return QUrl::fromLocalFile(path); }
     // Files dropped on a folder: moved when they're on the same drive,
     // copied from another drive, or as Ctrl (copy) and Shift (move) say.
     // Returns Qt::MoveAction when every file moved, Qt::CopyAction when

@@ -1465,6 +1465,18 @@ private slots:
         QVERIFY(QFileInfo(home.filePath("install")).isDir());
     }
 
+    void moveToDialogIsThere()
+    {
+        // The folder picker behind Move to…, which a build without Qt's
+        // dialogs would only miss when the menu entry is used.
+        QQmlEngine engine;
+        QQmlComponent component(&engine, QUrl("qrc:/FolioUI/MoveToDialog.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> dialog(component.create());
+        QVERIFY(dialog);
+        QVERIFY(dialog->setProperty("currentFolder", QUrl::fromLocalFile(QDir::homePath())));
+    }
+
     void fileMenuDrawsNoLinesTogetherInTheTrash()
     {
         QTemporaryDir data, home;

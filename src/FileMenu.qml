@@ -2,7 +2,7 @@ import QtQuick
 
 // The right-click menu. On an item: Open, Open With (each app that can, and
 // any other that takes a file or a folder), Preview, Rename, Duplicate,
-// Copy, Cut, Paste Into, Copy Path, Compress, Extract (for archives), Make
+// Copy, Cut, Move to, Paste Into, Copy Path, Compress, Extract (for archives), Make
 // Executable (for one's own files), Burn (for disk images), plugins' own
 // actions for it, Share (whatever plugins offer for it), Pin, Terminal,
 // Trash. On empty space: Undo, Paste, New Folder,
@@ -23,6 +23,8 @@ FolioMenu {
     signal newFolderRequested(string folder)
     signal deleteRequested(var paths)
     signal emptyTrashRequested()
+    // Items to move to a folder that's then picked.
+    signal moveToRequested(var paths)
     signal pinRequested(string path)
     // A folder, to open in another tab beside the one shown.
     signal newTabRequested(string path)
@@ -205,6 +207,11 @@ FolioMenu {
         text: qsTr("Cut")
         keys: "Ctrl+X"
         onTriggered: fileOps.cut(fileMenu.paths)
+    }
+    FolioMenuItem {
+        shown: !fileMenu.trashView && fileMenu.forItem && fileMenu.forFiles
+        text: qsTr("Move to…")
+        onTriggered: fileMenu.moveToRequested(fileMenu.paths)
     }
     FolioMenuItem {
         shown: !fileMenu.trashView && (!fileMenu.forItem || fileMenu.forFolder)

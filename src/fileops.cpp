@@ -895,6 +895,24 @@ void FileOps::paste(const QString &folder) {
     transferOrQueue(paths, folder, cut ? Move : Copy, cut);
 }
 
+void FileOps::moveTo(const QStringList &paths, const QUrl &folder) {
+    if (paths.isEmpty() || !folder.isLocalFile())
+        return;
+    const QString target = QDir::cleanPath(folder.toLocalFile());
+    QList<QUrl> urls;
+    for (const QString &path : paths) {
+        // Already there: nothing to do, and nothing to say.
+        if (QDir::cleanPath(QFileInfo(path).absolutePath()) == target)
+            return;
+        urls << QUrl::fromLocalFile(path);
+    }
+    if (!canDrop(urls, target)) {
+        emit failed(tr("These can't be moved there."));
+        return;
+    }
+    transferOrQueue(paths, target, Move, false);
+}
+
 bool FileOps::sameDrive(const QString &path, const QString &folder) {
     // QStorageInfo follows a link, but a link is on the drive of the folder
     // it's in, wherever it leads.

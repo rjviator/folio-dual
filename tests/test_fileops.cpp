@@ -1136,6 +1136,36 @@ private slots:
     // What waits doesn't start over items other work is still going on
     // over (another pane's copy into the folder it moves, a delete begun
     // beside the work before it): it waits for that to finish.
+    void moveToMovesIntoThePickedFolder()
+    {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("from/box"));
+        QVERIFY(QDir(dir.path()).mkdir("to"));
+        write(dir.filePath("from/a.txt"), "a");
+        write(dir.filePath("from/box/b.txt"), "b");
+        FileOps ops;
+        QSignalSpy failed(&ops, &FileOps::failed);
+        ops.moveTo({dir.filePath("from/a.txt"), dir.filePath("from/box")}, QUrl::fromLocalFile(dir.filePath("to")));
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QTRY_COMPARE(contents(dir.filePath("to/a.txt")), QString("a"));
+        QCOMPARE(contents(dir.filePath("to/box/b.txt")), QString("b"));
+        QVERIFY(!QFileInfo::exists(dir.filePath("from/a.txt")));
+        QVERIFY(!QFileInfo::exists(dir.filePath("from/box")));
+        QCOMPARE(failed.count(), 0);
+        // Where it already is: nothing happens, and nothing is said.
+        ops.moveTo({dir.filePath("to/a.txt")}, QUrl::fromLocalFile(dir.filePath("to")));
+        QCOMPARE(failed.count(), 0);
+        QVERIFY(QFileInfo::exists(dir.filePath("to/a.txt")));
+        // Into itself: refused, with a reason.
+        ops.moveTo({dir.filePath("to/box")}, QUrl::fromLocalFile(dir.filePath("to/box")));
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(QFileInfo(dir.filePath("to/box")).isDir());
+        // Undo brings it back.
+        ops.undo();
+        QTRY_VERIFY(ops.busy().isEmpty());
+        QTRY_VERIFY(QFileInfo::exists(dir.filePath("from/box/b.txt")));
+    }
+
     void queuedWorkWaitsForWorkOverTheSameItems()
     {
         QTemporaryDir dir;

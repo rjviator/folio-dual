@@ -966,7 +966,8 @@ bool FileOps::canDrop(const QList<QUrl> &urls, const QString &folder) const {
 }
 
 FileOps::Mode FileOps::dropMode(Qt::KeyboardModifiers modifiers) {
-    return modifiers & Qt::ControlModifier ? Copy : modifiers & Qt::ShiftModifier ? Move : Drop;
+    // A drop moves, on the same drive or to another; Ctrl copies instead.
+    return modifiers & Qt::ControlModifier ? Copy : Move;
 }
 
 // Dropped, files move within a drive and are copied to another, as in
@@ -1010,7 +1011,7 @@ void FileOps::hoverDrop(const QList<QUrl> &urls, const QString &folder) {
     if (folder != m_hoverFolder || urls != m_hoverUrls) {
         m_hoverUrls = urls;
         m_hoverFolder = folder;
-        m_hoverUnkeyed = dropAction(localPaths(urls), folder, Drop);
+        m_hoverUnkeyed = dropAction(localPaths(urls), folder, Move);
     }
     // The keys are asked about while the drag is held here: nothing says
     // when one goes down mid-drag.

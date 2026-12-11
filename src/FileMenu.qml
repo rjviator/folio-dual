@@ -211,6 +211,7 @@ FolioMenu {
     FolioMenuItem {
         shown: !fileMenu.trashView && fileMenu.forItem && fileMenu.forFiles
         text: qsTr("Move to…")
+        keys: "F6"
         onTriggered: fileMenu.moveToRequested(fileMenu.paths)
     }
     FolioMenuItem {

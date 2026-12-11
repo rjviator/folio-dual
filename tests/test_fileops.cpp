@@ -1372,7 +1372,8 @@ private slots:
     // while files are held over a folder.
     void dropsCopyOrMoveByTheKeysHeld()
     {
-        QCOMPARE(FileOps::dropMode(Qt::NoModifier), FileOps::Drop);
+        // A drop moves, whatever the drive; Ctrl copies.
+        QCOMPARE(FileOps::dropMode(Qt::NoModifier), FileOps::Move);
         QCOMPARE(FileOps::dropMode(Qt::ControlModifier), FileOps::Copy);
         QCOMPARE(FileOps::dropMode(Qt::ShiftModifier), FileOps::Move);
         QCOMPARE(FileOps::dropHintFor(FileOps::Copies, "/home/me/Pictures"), QString("Copy to Pictures"));
@@ -2045,7 +2046,7 @@ private slots:
     {
         // A link moved or restored to another drive arrives as the link it
         // was, not as a copy of what it leads to. One dropped from another
-        // drive is copied, wherever it leads.
+        // drive is moved as the link too.
         const auto other = elsewhere();
         if (!other)
             QSKIP("Needs a second drive.");
@@ -2074,7 +2075,7 @@ private slots:
         ops.dropInto({QUrl::fromLocalFile(other->filePath("absolute"))}, folder.path());
         QVERIFY(done.wait(3000));
         QCOMPARE(QFileInfo(folder.filePath("absolute")).readSymLink(), here.filePath("data.txt"));
-        QVERIFY(QFileInfo(other->filePath("absolute")).isSymLink());
+        QVERIFY(!QFileInfo(other->filePath("absolute")).isSymLink());
     }
 
     void fileOpsCopyFolderPermissions()
@@ -2421,10 +2422,9 @@ private slots:
         QVERIFY(!ops.canPaste());
     }
 
-    void fileOpsDropMovesOnlyWhatsOnTheSameDrive()
+    void fileOpsDropMovesFromEveryDrive()
     {
-        // Each dropped file is moved from the folder's drive and copied from
-        // any other, whichever comes first.
+        // Each dropped file is moved, from the folder's drive or another.
         const auto other = elsewhere();
         if (!other)
             QSKIP("Needs a second drive.");
@@ -2439,7 +2439,7 @@ private slots:
         QVERIFY(QFile::exists(folder.filePath("a.txt")));
         QVERIFY(QFile::exists(folder.filePath("b.txt")));
         QVERIFY(!QFile::exists(here.filePath("a.txt")));
-        QVERIFY(QFile::exists(other->filePath("b.txt")));
+        QVERIFY(!QFile::exists(other->filePath("b.txt")));
     }
 
     void fileOpsDropNothingWhereItAlreadyIs()

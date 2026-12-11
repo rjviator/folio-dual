@@ -1,4 +1,5 @@
 // Theme watching follows Omacut (MIT, David Heinemeier Hansson).
+#include "userdirs.h"
 #include "theme.h"
 #include "pathwatch.h"
 
@@ -384,7 +385,7 @@ void Theme::watchFontConfigs(const QString &rearmPrefix) {
     // atomic rename (mktemp + mv), so watch each directory (or nearest
     // existing ancestor when Omarchy's config dir isn't made yet) and re-arm
     // the changed tree without dropping the other tree's watch.
-    const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString config = UserDirs::config();
     armPathWatch(m_fontWatcher, {config + "/fontconfig", config + "/fontconfig/fonts.conf",
                                  config + "/omarchy", config + "/omarchy/shell.toml"},
                  false, rearmPrefix);
@@ -400,7 +401,7 @@ void Theme::followSystemFont() {
     // Watch both fontconfig (omarchy-font-set) and ~/.config/omarchy/shell.toml
     // (omarchy-display-text-size) on one watcher; only fontconfig changes need
     // a full fontconfig reload, while shell.toml changes only re-read the scale.
-    const QString config = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString config = UserDirs::config();
     const QString fontconfig = config + "/fontconfig";
     const QString omarchy = config + "/omarchy";
     QDir().mkpath(fontconfig);
@@ -475,7 +476,7 @@ void Theme::setTextFactor(qreal value) {
 }
 
 qreal Theme::effectiveTextScale(qreal fixedPoints) const {
-    const QString userShell = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/omarchy/shell.toml";
+    const QString userShell = UserDirs::config() + "/omarchy/shell.toml";
     if (const qreal scale = shellTextScale(userShell); scale > 0)
         return scale;
     if (const qreal scale = shellTextScale(m_directory + "/theme/shell.toml"); scale > 0)

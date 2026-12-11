@@ -1,3 +1,5 @@
+#include "userdirs.h"
+#include "platform.h"
 #include "foldermodel.h"
 #include "fileops.h"
 
@@ -40,7 +42,7 @@
 #include <sys/stat.h>
 
 static QString desktopRecentFile() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+    return UserDirs::data()
         + QStringLiteral("/recently-used.xbel");
 }
 
@@ -1615,7 +1617,7 @@ QVector<FolderModel::Entry> FolderModel::listItems(const QVariantList &items, co
 }
 
 QString FolderModel::recentFile() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+    return UserDirs::data()
         + QStringLiteral("/folio/recently-used.xbel");
 }
 

@@ -1,3 +1,4 @@
+#include "userdirs.h"
 #include "officerender.h"
 
 #include <QCryptographicHash>
@@ -14,7 +15,9 @@
 #include <algorithm>
 #include <memory>
 #include <signal.h>
+#ifdef __linux__
 #include <sys/prctl.h>
+#endif
 #include <unistd.h>
 
 namespace {
@@ -51,7 +54,7 @@ bool OfficeRender::handles(const QString &mime, const QString &extension) {
 }
 
 QString OfficeRender::cacheDir() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/folio-dual/office";
+    return UserDirs::cache() + "/folio-dual/office";
 }
 
 QString OfficeRender::cachePath(const QString &path) {
@@ -126,7 +129,7 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
     // The file as it is now: saved again while it converts, the PDF is of the old one.
     const QString target = cachePath(path);
     // Its own LibreOffice profile, so a LibreOffice the owner has open is neither waited on nor disturbed.
-    const QString profile = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
+    const QString profile = UserDirs::cache()
                           + "/folio-dual/libreoffice";
     auto out = std::make_shared<QTemporaryDir>(cacheDir() + "/render-XXXXXX");
     if (!out->isValid()) {
@@ -162,7 +165,11 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
     process->setStandardErrorFile(QProcess::nullDevice());
     process->setChildProcessModifier([direct] {
         ::setpgid(0, 0);
+#ifdef __linux__
         ::prctl(PR_SET_PDEATHSIG, direct ? SIGKILL : SIGTERM);
+#else
+        Q_UNUSED(direct);
+#endif
     });
 
     const auto finish = [this, process, out, path, mime, extension, target, attempt](bool ok) {

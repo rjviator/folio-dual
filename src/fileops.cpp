@@ -1,3 +1,5 @@
+#include "userdirs.h"
+#include "platform.h"
 #include "fileops.h"
 #include "disks.h"
 #include "foldermodel.h"
@@ -35,7 +37,24 @@
 // GIO's headers use `signals` as a struct member, which Qt defines as a
 // keyword.
 #undef signals
+#ifdef __APPLE__
+#include <gio/gio.h>
+// GLib has no desktop files there: an app is known by the id GLib gives it.
+typedef GAppInfo GDesktopAppInfo;
+static GDesktopAppInfo *g_desktop_app_info_new(const char *id) {
+    GAppInfo *found = nullptr;
+    GList *all = g_app_info_get_all();
+    for (GList *at = all; at; at = at->next) {
+        const char *other = g_app_info_get_id(G_APP_INFO(at->data));
+        if (!found && id && other && g_strcmp0(id, other) == 0)
+            found = G_APP_INFO(g_object_ref(at->data));
+    }
+    g_list_free_full(all, g_object_unref);
+    return found;
+}
+#else
 #include <gio/gdesktopappinfo.h>
+#endif
 #include <gio/gio.h>
 #define signals Q_SIGNALS
 
@@ -367,7 +386,7 @@ bool FileOps::copyRecursively(const QString &from, const QString &to, QString *e
         if (moved)
             *moved << step;
         if (job && known && step.inode != 0)
-            job->renumbered << Job::Renumbered{was.st_dev, was.st_ino, step.device, step.inode};
+            job->renumbered << Job::Renumbered{quint64(was.st_dev), quint64(was.st_ino), step.device, step.inode};
     };
     // An original that couldn't go leaves its copy as a copy, which undo
     // sends to the trash, so the folder made for it can go too.
@@ -1563,7 +1582,11 @@ void FileOps::setExecutable(const QStringList &paths, bool on) {
         const mode_t read = st.st_mode & (S_IRUSR | S_IRGRP | S_IROTH);
         const mode_t mode = on ? (st.st_mode | read >> 2) : (st.st_mode & ~(S_IXUSR | S_IXGRP | S_IXOTH));
         // fchmod() can't take an O_PATH handle; its /proc link can be changed.
+#ifdef __APPLE__
+        const bool done = ::fchmod(fd, mode & 07777) == 0;
+#else
         const bool done = ::chmod(("/proc/self/fd/" + QByteArray::number(fd)).constData(), mode & 07777) == 0;
+#endif
         const int why = errno;
         ::close(fd);
         if (done)
@@ -1926,7 +1949,7 @@ QString FileOps::trashOne(const QString &path, QString *error) {
 QString FileOps::homeTrash() {
     // The trash is told from paths once they're cleaned, and cleaning takes
     // link/.. to the folder beside link, not to where link leads.
-    const QString data = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    const QString data = UserDirs::data();
     const QString real = data.split('/').contains("..") ? QFileInfo(data).canonicalFilePath() : QString();
     return (real.isEmpty() ? data : real) + "/Trash";
 }

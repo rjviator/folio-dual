@@ -715,6 +715,7 @@ protected slots:
         QVERIFY(settings.isValid());
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(settings.path()));
         setUserSettingsDir(settings.path());
+        isolateSettings(settings.path());
         QCoreApplication::setOrganizationName(QStringLiteral("folio-tests"));
         QCoreApplication::setOrganizationDomain(QStringLiteral("folio-tests.local"));
         // No test ever reaches the real udisks, which would change real disks.
@@ -727,6 +728,18 @@ protected slots:
         });
     }
 
+    // Off Linux, Qt keeps settings where XDG_CONFIG_HOME doesn't reach: they
+    // are kept as a file under `dir`, as Folio itself keeps them there.
+    static void isolateSettings(const QString &dir)
+    {
+#ifdef __APPLE__
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir);
+#else
+        Q_UNUSED(dir);
+#endif
+    }
+
     void init()
     {
         notes.clear();
@@ -734,6 +747,7 @@ protected slots:
         QVERIFY(slotConfig->isValid());
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(slotConfig->path()));
         setUserSettingsDir(slotConfig->path());
+        isolateSettings(slotConfig->path());
         QCoreApplication::setOrganizationName(QStringLiteral("folio-tests"));
         QCoreApplication::setOrganizationDomain(QStringLiteral("folio-tests.local"));
         Backend::setSettingsFile(slotConfig->filePath("folio.conf"));
@@ -759,6 +773,7 @@ protected slots:
         QDir::setCurrent(initialCwd);
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(settings.path()));
         setUserSettingsDir(settings.path());
+        isolateSettings(settings.path());
         Backend::setSettingsFile(settings.filePath("folio.conf"));
         slotConfig.reset();
     }
@@ -770,6 +785,7 @@ protected slots:
         else
             qputenv("XDG_CONFIG_HOME", initialXdgConfigHome);
         setUserSettingsDir(initialConfigDir);
+        isolateSettings(initialConfigDir);
         QLocale::setDefault(initialLocale);
         QGuiApplication::setLayoutDirection(initialLayoutDirection);
         QGuiApplication::setFont(initialFont);

@@ -1,3 +1,4 @@
+#include "userdirs.h"
 #include "places.h"
 #include "disks.h"
 #include "fileops.h"
@@ -221,7 +222,7 @@ void Places::refreshPlaces() {
 
 QString Places::configPath() const {
     // Tests use a temporary home, whose settings live inside it.
-    return m_realHome ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+    return m_realHome ? UserDirs::config()
                       : m_home + "/.config";
 }
 

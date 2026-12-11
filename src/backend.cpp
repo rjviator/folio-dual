@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "backend.h"
 #include "fileops.h"
 #include "previewer.h"

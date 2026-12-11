@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "disks.h"
 
 #include <QDBusArgument>

@@ -119,8 +119,8 @@ public:
     Q_INVOKABLE void moveTo(const QStringList &paths, const QUrl &folder);
     // A folder as a dialog is told of it.
     Q_INVOKABLE static QUrl urlFor(const QString &path) { return QUrl::fromLocalFile(path); }
-    // Files dropped on a folder: moved when they're on the same drive,
-    // copied from another drive, or as Ctrl (copy) and Shift (move) say.
+    // Files dropped on a folder are moved, from another drive too; with
+    // Ctrl held they're copied.
     // Returns Qt::MoveAction when every file moved, Qt::CopyAction when
     // copied (or some of each), and Qt::IgnoreAction when refused.
     Q_INVOKABLE int dropInto(const QList<QUrl> &urls, const QString &folder);

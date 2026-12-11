@@ -6,9 +6,10 @@ Folio Dual is a fork of [Files (`folio`)](https://github.com/omacom/folio), Omar
 - **Two panes, side by side or stacked.** The split button at the end of the tab strip goes round: one pane, left and right, top and bottom. Stacked panes share the one path bar, which follows the pane in use.
 - **A preview pane** under both panes (Ctrl+Shift+P) that shows the file selected in whichever pane was used last. Drag its top edge to size it; double-click the grip for short or tall.
 - **Word, Excel and PowerPoint previews**, in the pane and in the Space preview. Workbooks show each sheet as a tab along the bottom. This needs LibreOffice installed (`soffice` on the path); the first look at a file takes a few seconds while it is converted, and later looks come from `~/.cache/folio-dual`.
-- **Tab sets**: name the tabs open on both sides and bring them back later, from the stacked-pages button in the tab strip.
+- **Tab sets**: name the tabs of the pane you're using and bring them back later, in whichever pane is in use, from the stacked-pages button on the path bar.
 - **The last session's tabs** come back on a launch that names no folder.
-- **Density settings** in `~/.config/folio-dual/folio-dual.conf`, read at launch: `textScale` (text size for this app alone), `density` (height of rows, tabs and the path bar beside their text) and `sidebarDensity`. Each is a factor, 1 being Folio's own.
+- **A look of its own**, in the theme's colours: tinted bars, the tab shown as a card under an accent edge (grey on the pane without the keyboard), icons in colour by kind, and list headings that sort on a click.
+- **Settings** at the foot of the sidebar (the sliders button): icons in colour, text size, row spacing and sidebar spacing, for this app alone and applied at once. They are kept in `~/.config/folio-dual/folio-dual.conf`.
 
 It installs beside Folio rather than over it: the app id is `folio-dual`, and its settings are its own. Pins, plugins and thumbnails are shared with Folio.
 

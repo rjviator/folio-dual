@@ -119,8 +119,9 @@ public:
     Q_INVOKABLE void moveTo(const QStringList &paths, const QUrl &folder);
     // A folder as a dialog is told of it.
     Q_INVOKABLE static QUrl urlFor(const QString &path) { return QUrl::fromLocalFile(path); }
-    // Files dropped on a folder are moved, from another drive too; with
-    // Ctrl held they're copied.
+    // Files dropped on a folder are moved, from another drive too, but
+    // copied from or to a drive that can be taken out (USB, a card); Ctrl
+    // copies and Shift moves, whatever the drives.
     // Returns Qt::MoveAction when every file moved, Qt::CopyAction when
     // copied (or some of each), and Qt::IgnoreAction when refused.
     Q_INVOKABLE int dropInto(const QList<QUrl> &urls, const QString &folder);
@@ -295,6 +296,12 @@ public:
     static QString openInDefaultApp(const QString &path);
     // Whether the item at `path` is on the drive `folder` is on.
     static bool sameDrive(const QString &path, const QString &folder);
+    // Whether the drive `path` is on can be taken out: a stick, a card, a disk on USB.
+    static bool removableDrive(const QString &path);
+    // Whether a drop with no key held moves `path` into `folder` rather than copying it.
+    static bool dropMoves(const QString &path, const QString &folder);
+    // For the tests: answers removableDrive in its place.
+    static std::function<bool(const QString &)> s_removable;
     // The home trash, where g_file_trash puts things: $XDG_DATA_HOME/Trash.
     static QString homeTrash();
     // The trash folders: the home one, then each mounted drive's own.

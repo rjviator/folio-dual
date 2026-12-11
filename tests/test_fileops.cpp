@@ -1371,8 +1371,7 @@ private slots:
     // while files are held over a folder.
     void dropsCopyOrMoveByTheKeysHeld()
     {
-        // A drop moves, whatever the drive; Ctrl copies.
-        QCOMPARE(FileOps::dropMode(Qt::NoModifier), FileOps::Move);
+        QCOMPARE(FileOps::dropMode(Qt::NoModifier), FileOps::Drop);
         QCOMPARE(FileOps::dropMode(Qt::ControlModifier), FileOps::Copy);
         QCOMPARE(FileOps::dropMode(Qt::ShiftModifier), FileOps::Move);
         QCOMPARE(FileOps::dropHintFor(FileOps::Copies, "/home/me/Pictures"), QString("Copy to Pictures"));
@@ -1400,6 +1399,10 @@ private slots:
         QCOMPARE(FileOps::dropAction(here, dir.filePath("into"), FileOps::Move), FileOps::Moves);
         // One from another drive beside one from this: some of each.
         if (!FileOps::sameDrive("/proc/version", dir.path())) {
+            // From another drive it's moved too, unless that drive can be taken out.
+            QCOMPARE(FileOps::dropAction({"/proc/version"}, dir.filePath("into"), FileOps::Drop), FileOps::Moves);
+            FileOps::s_removable = [](const QString &path) { return path.startsWith("/proc/"); };
+            const auto restore = qScopeGuard([] { FileOps::s_removable = nullptr; });
             QCOMPARE(FileOps::dropAction({dir.filePath("a.txt"), "/proc/version"}, dir.filePath("into"), FileOps::Drop),
                      FileOps::MovesSomeCopiesOthers);
             QCOMPARE(FileOps::dropAction({"/proc/version"}, dir.filePath("into"), FileOps::Drop), FileOps::Copies);
@@ -2421,9 +2424,34 @@ private slots:
         QVERIFY(!ops.canPaste());
     }
 
+    void fileOpsDropCopiesFromADriveThatCanBeTakenOut()
+    {
+        // From a stick or a card, a dropped file is copied and stays on it;
+        // one from the folder's own drive beside it is moved.
+        const auto other = elsewhere();
+        if (!other)
+            QSKIP("Needs a second drive.");
+        QTemporaryDir here, folder;
+        write(here.filePath("a.txt"), "a");
+        write(other->filePath("b.txt"), "b");
+        const QString stick = other->path();
+        FileOps::s_removable = [stick](const QString &path) { return path.startsWith(stick); };
+        const auto restore = qScopeGuard([] { FileOps::s_removable = nullptr; });
+        FileOps ops;
+        QSignalSpy done(&ops, &FileOps::done);
+        ops.dropInto({QUrl::fromLocalFile(here.filePath("a.txt")), QUrl::fromLocalFile(other->filePath("b.txt"))},
+                     folder.path());
+        QVERIFY(done.wait(3000));
+        QVERIFY(QFile::exists(folder.filePath("a.txt")));
+        QVERIFY(QFile::exists(folder.filePath("b.txt")));
+        QVERIFY(!QFile::exists(here.filePath("a.txt")));
+        QVERIFY(QFile::exists(other->filePath("b.txt")));
+    }
+
     void fileOpsDropMovesFromEveryDrive()
     {
-        // Each dropped file is moved, from the folder's drive or another.
+        // Each dropped file is moved, from the folder's drive or another
+        // that stays put.
         const auto other = elsewhere();
         if (!other)
             QSKIP("Needs a second drive.");

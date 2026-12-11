@@ -4,6 +4,7 @@
 #include "notifications.h"
 #include "previewer.h"
 
+#include <functional>
 #include <QClipboard>
 #include <QDir>
 #include <QEventLoopLocker>
@@ -30,6 +31,9 @@
 #include <optional>
 #include <poll.h>
 #include <sys/stat.h>
+#ifdef __linux__
+#include <sys/sysmacros.h>
+#endif
 #include <unistd.h>
 
 // GIO's headers use `signals` as a struct member, which Qt defines as a
@@ -786,7 +790,7 @@ QStringList FileOps::transfer(const QStringList &paths, const QString &folder, M
             const QFileInfo info(path);
             if (!info.exists() && !info.isSymLink())
                 continue;
-            const bool move = mode == Move || (mode == Drop && sameDrive(path, target));
+            const bool move = mode == Move || (mode == Drop && dropMoves(path, target));
             const QString there = QDir(target).filePath(info.fileName());
             if (move && sameItem(path, there))
                 continue;
@@ -822,7 +826,7 @@ QStringList FileOps::transfer(const QStringList &paths, const QString &folder, M
             *error = QObject::tr("%1 is no longer there.").arg(info.fileName());
             break;
         }
-        const bool move = mode == Move || (mode == Drop && sameDrive(path, target));
+        const bool move = mode == Move || (mode == Drop && dropMoves(path, target));
         const bool measured = !job || measuredPaths.contains(path);
         QString name = info.fileName();
         const QString there = QDir(target).filePath(name);
@@ -913,6 +917,41 @@ void FileOps::moveTo(const QStringList &paths, const QUrl &folder) {
     transferOrQueue(paths, target, Move, false);
 }
 
+std::function<bool(const QString &)> FileOps::s_removable;
+
+bool FileOps::removableDrive(const QString &path) {
+    if (s_removable)
+        return s_removable(path);
+#ifdef __APPLE__
+    // What's plugged in or mounted is under /Volumes there.
+    return QStorageInfo(path).rootPath().startsWith("/Volumes/");
+#else
+    // The drive's device, as the kernel tells of it: one that says it's
+    // removable (a card, a stick), or that hangs off USB (a disk in a case).
+    struct stat st {};
+    const QFileInfo item(path);
+    if (::stat(QFile::encodeName(item.isSymLink() ? item.absolutePath() : path).constData(), &st) != 0)
+        return false;
+    QString device = QFileInfo(QStringLiteral("/sys/dev/block/%1:%2").arg(major(st.st_dev)).arg(minor(st.st_dev))).canonicalFilePath();
+    if (device.isEmpty())
+        return false;
+    if (device.contains("/usb"))
+        return true;
+    for (int up = 0; up < 3 && device.startsWith("/sys/devices/"); ++up, device = QFileInfo(device).absolutePath()) {
+        QFile flag(device + "/removable");
+        if (flag.open(QIODevice::ReadOnly))
+            return flag.readAll().trimmed() == "1";
+    }
+    return false;
+#endif
+}
+
+bool FileOps::dropMoves(const QString &path, const QString &folder) {
+    // A drop moves, to another drive too, except from or to one that can be
+    // taken out: what's on a stick or a card stays on it, and is copied.
+    return sameDrive(path, folder) || !(removableDrive(path) || removableDrive(folder));
+}
+
 bool FileOps::sameDrive(const QString &path, const QString &folder) {
     // QStorageInfo follows a link, but a link is on the drive of the folder
     // it's in, wherever it leads.
@@ -940,8 +979,7 @@ bool FileOps::canDrop(const QList<QUrl> &urls, const QString &folder) const {
 }
 
 FileOps::Mode FileOps::dropMode(Qt::KeyboardModifiers modifiers) {
-    // A drop moves, on the same drive or to another; Ctrl copies instead.
-    return modifiers & Qt::ControlModifier ? Copy : Move;
+    return modifiers & Qt::ControlModifier ? Copy : modifiers & Qt::ShiftModifier ? Move : Drop;
 }
 
 // Dropped, files move within a drive and are copied to another, as in
@@ -964,7 +1002,7 @@ FileOps::DropAction FileOps::dropAction(const QStringList &paths, const QString 
         return mode == Move ? Moves : Copies;
     bool moves = false, copies = false;
     for (const QString &path : paths)
-        (sameDrive(path, folder) ? moves : copies) = true;
+        (dropMoves(path, folder) ? moves : copies) = true;
     return moves && copies ? MovesSomeCopiesOthers : moves ? Moves : Copies;
 }
 
@@ -985,7 +1023,7 @@ void FileOps::hoverDrop(const QList<QUrl> &urls, const QString &folder) {
     if (folder != m_hoverFolder || urls != m_hoverUrls) {
         m_hoverUrls = urls;
         m_hoverFolder = folder;
-        m_hoverUnkeyed = dropAction(localPaths(urls), folder, Move);
+        m_hoverUnkeyed = dropAction(localPaths(urls), folder, Drop);
     }
     // The keys are asked about while the drag is held here: nothing says
     // when one goes down mid-drag.
@@ -1230,7 +1268,7 @@ bool FileOps::transferOrQueue(const QStringList &paths, const QString &folder, M
         transferInBackground(paths, folder, mode, releaseClipboard);
         return true;
     }
-    const bool moving = mode == Move || (mode == Drop && sameDrive(paths.first(), folder));
+    const bool moving = mode == Move || (mode == Drop && dropMoves(paths.first(), folder));
     const QString into = QFileInfo(folder).fileName().isEmpty() ? folder : QFileInfo(folder).fileName();
     const QString name = QFileInfo(paths.first()).fileName();
     const int count = int(paths.size());
@@ -1335,7 +1373,7 @@ void FileOps::startTransfer(const QStringList &paths, const QString &folder, Mod
                             const QHash<QString, Choice> &choices, bool duplicating) {
     // A drop says what its first item does; each is moved or copied by its
     // own drive.
-    const bool moving = mode == Move || (mode == Drop && sameDrive(paths.first(), folder));
+    const bool moving = mode == Move || (mode == Drop && dropMoves(paths.first(), folder));
     const QString name = QFileInfo(paths.first()).fileName();
     const int count = paths.size();
     inBackground(

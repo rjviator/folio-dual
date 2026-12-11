@@ -37,6 +37,12 @@ find_package(ZLIB REQUIRED)
 # file in src/ needs no line here.
 file(GLOB folio_sources CONFIGURE_DEPENDS src/*.cpp src/*.h)
 list(REMOVE_ITEM folio_sources ${CMAKE_SOURCE_DIR}/src/main.cpp)
+if(APPLE)
+  # What's asked of macOS itself is Objective-C++.
+  enable_language(OBJCXX)
+  file(GLOB folio_mac_sources CONFIGURE_DEPENDS src/*.mm)
+  list(APPEND folio_sources ${folio_mac_sources})
+endif()
 add_library(folio_core STATIC ${folio_sources})
 target_include_directories(folio_core PUBLIC src)
 target_link_libraries(folio_core PUBLIC
@@ -52,6 +58,9 @@ else()
   message(STATUS "Wayland xdg-foreign-v2 transient-parent support: disabled")
 endif()
 target_compile_options(folio_core PUBLIC -Wall -Wextra)
+if(APPLE)
+  target_link_libraries(folio_core PUBLIC "-framework Foundation")
+endif()
 
 # Precompile Folio's QML and JS with qmlcachegen so cold start loads compiled
 # bytecode/C++ from the binary instead of parsing QML on launch. Optional

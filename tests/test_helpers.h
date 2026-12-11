@@ -748,6 +748,11 @@ protected slots:
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(slotConfig->path()));
         setUserSettingsDir(slotConfig->path());
         isolateSettings(slotConfig->path());
+#ifdef __APPLE__
+        // Never the Mac's own Trash or the person's data: a test that names no
+        // data folder gets this one, with the trash Linux keeps there.
+        qputenv("XDG_DATA_HOME", QFile::encodeName(slotConfig->filePath("data")));
+#endif
         QCoreApplication::setOrganizationName(QStringLiteral("folio-tests"));
         QCoreApplication::setOrganizationDomain(QStringLiteral("folio-tests.local"));
         Backend::setSettingsFile(slotConfig->filePath("folio.conf"));

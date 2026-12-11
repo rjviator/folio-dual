@@ -6,6 +6,8 @@
 #include "notifications.h"
 #include "previewer.h"
 
+#include <QCryptographicHash>
+#include <QRegularExpression>
 #include <QClipboard>
 #include <QDir>
 #include <QEventLoopLocker>
@@ -54,6 +56,11 @@ static GDesktopAppInfo *g_desktop_app_info_new(const char *id) {
 }
 #else
 #include <gio/gdesktopappinfo.h>
+#endif
+
+#ifdef __APPLE__
+// trash_mac.mm
+QString folioMacTrash(const QString &path, QString *error);
 #endif
 #include <gio/gio.h>
 #define signals Q_SIGNALS
@@ -1868,10 +1875,15 @@ QStringList FileOps::trashedFrom(const QString &original) {
     const QString name = QFileInfo(original).fileName();
     QStringList found;
     for (const QString &dir : trashDirs())
-        for (const QString &note : QDir(dir + "/info").entryList(QDir::Files | QDir::Hidden))
+        for (const QString &note : QDir(trashInfo(dir)).entryList(QDir::Files | QDir::Hidden))
             if (note.startsWith(name) && note.endsWith(".trashinfo")
-                && originalPath(dir + "/files/" + note.chopped(10)) == original)
-                found << dir + "/files/" + note.chopped(10);
+                && originalPath(trashFiles(dir) + "/" + note.chopped(10)) == original) {
+                // The Mac's Trash is emptied by others too, who leave the note behind.
+                if (macTrash() && !taken(trashFiles(dir) + "/" + note.chopped(10)))
+                    QFile::remove(trashInfo(dir) + "/" + note);
+                else
+                    found << trashFiles(dir) + "/" + note.chopped(10);
+            }
     return found;
 }
 
@@ -1903,6 +1915,23 @@ QString FileOps::trashOne(const QString &path, QString *error) {
         *error = QString::fromLocal8Bit(strerror(ENOENT));
         return {};
     }
+#ifdef __APPLE__
+    if (macTrash()) {
+        // The system puts it in the Trash of its drive and says where; the
+        // note of where it came from is Folio's own, kept apart.
+        const QString went = folioMacTrash(item.absoluteFilePath(), error);
+        if (went.isEmpty())
+            return {};
+        const QString notes = trashInfo(trashDirOf(went));
+        QFile info(notes + "/" + QFileInfo(went).fileName() + ".trashinfo");
+        if (QDir().mkpath(notes) && info.open(QIODevice::WriteOnly)) {
+            info.write("[Trash Info]\nPath=" + QUrl::toPercentEncoding(item.absoluteFilePath(), "/") + "\nDeletionDate="
+                       + QDateTime::currentDateTime().toString("yyyy-MM-ddTHH:mm:ss").toUtf8() + "\n");
+            info.close();
+        }
+        return went;
+    }
+#endif
     const auto owner = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
     if (QDir().mkpath(trash + "/files", owner) && QDir().mkpath(trash + "/info", owner)
         && sameDrive(path, trash)) {
@@ -1946,7 +1975,40 @@ QString FileOps::trashOne(const QString &path, QString *error) {
     return trashedSince(item.absoluteFilePath(), before);
 }
 
+bool FileOps::macTrash() {
+#ifdef __APPLE__
+    // A data folder named in XDG_DATA_HOME keeps the trash there, as on Linux.
+    return !qEnvironmentVariable("XDG_DATA_HOME").startsWith('/');
+#else
+    return false;
+#endif
+}
+
+QString FileOps::trashFiles(const QString &trashDir) {
+    return macTrash() ? trashDir : trashDir + "/files";
+}
+
+QString FileOps::trashInfo(const QString &trashDir) {
+    if (!macTrash())
+        return trashDir + "/info";
+    // The Mac's Trash keeps no notes of its own that others may read: Folio's are kept with its data, one folder for each Trash.
+    const QString which = QDir::cleanPath(trashDir) == QDir::cleanPath(homeTrash())
+                              ? QStringLiteral("home")
+                              : QString::fromLatin1(QCryptographicHash::hash(QDir::cleanPath(trashDir).toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+    return UserDirs::data() + "/folio-dual/trash-notes/" + which;
+}
+
+// What's listed of a trash: on a Mac, without the Finder's own record.
+static QStringList trashNames(const QString &trashDir) {
+    QStringList names = QDir(FileOps::trashFiles(trashDir)).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
+    if (FileOps::macTrash())
+        names.removeAll(QStringLiteral(".DS_Store"));
+    return names;
+}
+
 QString FileOps::homeTrash() {
+    if (macTrash())
+        return QDir::homePath() + "/.Trash";
     // The trash is told from paths once they're cleaned, and cleaning takes
     // link/.. to the folder beside link, not to where link leads.
     const QString data = UserDirs::data();
@@ -1959,6 +2021,15 @@ QStringList FileOps::trashDirs() {
     // Drives keep their own trash at the top, so deleting never copies
     // across disks: .Trash-<uid> (or .Trash/<uid>).
     const QString uid = QString::number(getuid());
+    if (macTrash()) {
+        // Each other drive's is .Trashes/<uid> at its top.
+        for (const QStorageInfo &volume : QStorageInfo::mountedVolumes()) {
+            const QString dir = volume.rootPath() + "/.Trashes/" + uid;
+            if (volume.rootPath().startsWith("/Volumes/") && QFileInfo(dir).isDir() && !dirs.contains(dir))
+                dirs << dir;
+        }
+        return dirs;
+    }
     for (const QStorageInfo &volume : QStorageInfo::mountedVolumes()) {
         for (const QString &dir : {volume.rootPath() + "/.Trash-" + uid, volume.rootPath() + "/.Trash/" + uid})
             if (QFileInfo(dir + "/files").isDir() && !dirs.contains(dir))
@@ -1971,6 +2042,14 @@ QStringList FileOps::trashDirs() {
 // every mounted drive would stall the window on one that doesn't answer.
 static QString trashFor(const QString &path) {
     const QString clean = QDir::cleanPath(path);
+    if (FileOps::macTrash()) {
+        const QString home = QDir::cleanPath(FileOps::homeTrash());
+        if (clean == home || clean.startsWith(home + "/"))
+            return home;
+        static const QRegularExpression drive(QStringLiteral("^(/Volumes/[^/]+/\\.Trashes/%1)(/|$)").arg(getuid()));
+        const QRegularExpressionMatch match = drive.match(clean);
+        return match.hasMatch() ? match.captured(1) : QString();
+    }
     const auto under = [&clean](const QString &dir) { return clean == dir + "/files" || clean.startsWith(dir + "/files/"); };
     if (const QString home = QDir::cleanPath(FileOps::homeTrash()); under(home))
         return home;
@@ -1988,6 +2067,10 @@ static QString trashFor(const QString &path) {
     return found;
 }
 
+QString FileOps::trashDirOf(const QString &path) {
+    return trashFor(path);
+}
+
 bool FileOps::inTrash(const QString &path) {
     return !trashFor(path).isEmpty();
 }
@@ -2000,7 +2083,7 @@ QString FileOps::infoFileFor(const QString &trashedPath) {
     const QFileInfo item(trashedPath);
     const QString folder = QDir::cleanPath(item.absolutePath());
     const QString dir = trashFor(folder);
-    return !dir.isEmpty() && folder == dir + "/files" ? dir + "/info/" + item.fileName() + ".trashinfo" : QString();
+    return !dir.isEmpty() && folder == QDir::cleanPath(trashFiles(dir)) ? trashInfo(dir) + "/" + item.fileName() + ".trashinfo" : QString();
 }
 
 QString FileOps::originalPath(const QString &trashedPath) {
@@ -2082,8 +2165,9 @@ bool FileOps::deleteTrashed(const QString &trashedPath) {
 
 int FileOps::emptyTrashDir(const QString &trashDir, Job *job) {
     int count = 0;
-    const QDir files(trashDir + "/files");
-    for (const QFileInfo &item : files.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System)) {
+    const QDir files(trashFiles(trashDir));
+    for (const QString &name : trashNames(trashDir)) {
+        const QFileInfo item(files.filePath(name));
         if (job && job->cancelled)
             break;
         if (deleteTrashed(item.absoluteFilePath()))
@@ -2093,14 +2177,15 @@ int FileOps::emptyTrashDir(const QString &trashDir, Job *job) {
     }
     // The size cache goes too. A note without its item stays: something
     // being trashed gets its note first, so it may be on its way.
-    QFile::remove(trashDir + "/directorysizes");
+    if (!macTrash())
+        QFile::remove(trashDir + "/directorysizes");
     return count;
 }
 
 int FileOps::trashCount() const {
     int count = 0;
     for (const QString &dir : trashDirs())
-        count += QDir(dir + "/files").entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System).size();
+        count += trashNames(dir).size();
     return count;
 }
 
@@ -2195,7 +2280,7 @@ void FileOps::emptyTrash() {
             const QStringList dirs = trashDirs();
             int total = 0;
             for (const QString &dir : dirs)
-                total += QDir(dir + "/files").entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System).size();
+                total += trashNames(dir).size();
             job.total = total;
             int count = 0;
             for (const QString &dir : dirs)

@@ -477,6 +477,27 @@ FocusScope {
         }
     }
 
+    // Move to…: the folder is picked in the desktop's own folder dialog, made
+    // when first asked for, and what was chosen in the menu moves there.
+    property var movingPaths: []
+    function openMoveTo(paths) {
+        pane.movingPaths = paths
+        moveToLoader.active = true
+        if (!moveToLoader.item)
+            return
+        moveToLoader.item.currentFolder = fileOps.urlFor(backend.path)
+        moveToLoader.item.open()
+    }
+    Loader {
+        id: moveToLoader
+        active: false
+        source: "MoveToDialog.qml"
+    }
+    Connections {
+        target: moveToLoader.item
+        function onAccepted() { fileOps.moveTo(pane.movingPaths, moveToLoader.item.selectedFolder) }
+    }
+
     // Right-click menu is created lazily on first open so cold start and new
     // panes don't compile or instantiate its items ahead of time.
     Loader {
@@ -491,6 +512,7 @@ FocusScope {
         function onNewFolderRequested(folder) { pane.openNewFolder(folder) }
         function onDeleteRequested(paths) { pane.confirmDelete(paths) }
         function onEmptyTrashRequested() { pane.emptyTrash() }
+        function onMoveToRequested(paths) { pane.openMoveTo(paths) }
         function onPinRequested(path) { pane.togglePin(path) }
         function onNewTabRequested(path) { if (pane.host && pane.host.newTab) pane.host.newTab(pane.host.sideOf(pane), path, pane) }
         function onBurnRequested(path, drive) { pane.confirmBurn(path, drive) }

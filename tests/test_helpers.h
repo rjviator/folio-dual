@@ -733,6 +733,9 @@ protected slots:
     static void isolateSettings(const QString &dir)
     {
 #ifdef __APPLE__
+        // The controls are measured as Linux draws them, not as the Mac's own style does.
+        if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
+            qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir);
 #else

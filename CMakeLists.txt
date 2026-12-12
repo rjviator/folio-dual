@@ -93,6 +93,17 @@ qt_add_resources(folio_core "folio_assets"
   FILES src/omarchy.svg ${folio_i18n_files}
 )
 
+if(APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/mac/mime/freedesktop.org.xml")
+  # Qt on macOS brings a list of file types with other names than the
+  # freedesktop one Folio is written to; that one is carried along, where
+  # Qt looks for an app's own types.
+  qt_add_resources(folio_core "folio_mime"
+    PREFIX "/qt-project.org/qmime/packages"
+    BASE mac/mime
+    FILES mac/mime/freedesktop.org.xml
+  )
+endif()
+
 add_executable(folio src/main.cpp)
 target_link_libraries(folio PRIVATE folio_core)
 

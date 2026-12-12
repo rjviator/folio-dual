@@ -564,5 +564,10 @@
   "Large": "Large",
   "Compact": "Compact",
   "Snug": "Snug",
-  "Roomy": "Roomy"
+  "Roomy": "Roomy",
+  "Move": "Move",
+  "Move to": "Move to",
+  "Move to…": "Move to…",
+  "Move to a folder you pick": "Move to a folder you pick",
+  "These can't be moved there.": "These can't be moved there."
 }

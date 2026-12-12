@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QStyleHints>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -125,6 +126,7 @@ Palette readPalette(const QString &path) {
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &events)
     : QObject(parent),
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+    m_followsMac = directory.isEmpty();
     m_fontFamily = QGuiApplication::font().family();
     if (!QCoreApplication::organizationName().isEmpty() && !QCoreApplication::applicationName().isEmpty())
         m_colorIcons = QSettings().value("colorIcons", true).toBool();
@@ -289,6 +291,10 @@ QColor Theme::kindColor(const QString &kind, const QColor &fallback) const {
 }
 
 void Theme::reload() {
+#ifdef __APPLE__
+    if (m_followsMac && !std::exchange(m_watchingMac, true))
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Theme::reload);
+#endif
     refreshRounding();
     // A theme switch replaces symlinks and files, so watch the parents too and
     // re-arm after every change. Watching the nearest existing ancestor means
@@ -296,7 +302,14 @@ void Theme::reload() {
     armPathWatch(m_watcher, {m_directory, m_directory + "/theme", m_directory + "/theme/colors.toml",
                              m_directory + "/theme/shell.toml"}, true);
 
-    const Palette palette = readPalette(m_directory + "/theme/colors.toml");
+    Palette palette = readPalette(m_directory + "/theme/colors.toml");
+#ifdef __APPLE__
+    // No Omarchy theme there: Folio's own light look while the Mac is light,
+    // and its dark one while it's dark.
+    if (palette.colors.isEmpty() && m_followsMac
+        && QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Dark)
+        palette = readPalette(QStringLiteral(":/mac/theme/light.toml"));
+#endif
     if (palette.colors != m_colors || palette.light != m_light) {
         m_colors = palette.colors;
         m_light = palette.light;

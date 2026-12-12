@@ -104,6 +104,15 @@ if(APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/mac/mime/freedesktop.org.xml")
   )
 endif()
 
+if(APPLE)
+  # Folio's own light look there, where no Omarchy theme says what it is.
+  qt_add_resources(folio_core "folio_mac_theme"
+    PREFIX "/mac/theme"
+    BASE mac/theme
+    FILES mac/theme/light.toml
+  )
+endif()
+
 add_executable(folio src/main.cpp)
 target_link_libraries(folio PRIVATE folio_core)
 

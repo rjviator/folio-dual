@@ -135,6 +135,9 @@ private:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
     QString m_directory;
+    // On macOS, with no theme folder named: the look follows the Mac's light or dark.
+    bool m_followsMac = false;
+    bool m_watchingMac = false;
     QHash<QString, QColor> m_colors;
     bool m_light = false;
     QColor m_lighterBackground;

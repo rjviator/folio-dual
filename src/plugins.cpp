@@ -204,6 +204,11 @@ QStringList Plugins::defaultFolders() {
     // packaged ones, so what bin/build makes works without installing.
     QString packaged = qEnvironmentVariable("FOLIO_PLUGINS_PATH");
     const QString checkout = QCoreApplication::applicationDirPath() + "/..";
+#ifdef __APPLE__
+    // In an app, they're among its resources.
+    if (const QString inApp = QDir::cleanPath(checkout + "/Resources/plugins"); packaged.isEmpty() && QFileInfo(inApp).isDir())
+        packaged = inApp;
+#endif
     if (packaged.isEmpty())
         packaged = QFileInfo::exists(checkout + "/CMakeLists.txt") ? QDir::cleanPath(checkout + "/plugins")
                                                               : QStringLiteral(FOLIO_PACKAGED_PLUGINS);

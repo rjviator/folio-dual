@@ -112,6 +112,25 @@ target_link_libraries(folio PRIVATE folio_core)
 target_compile_definitions(folio_core PRIVATE
   FOLIO_PACKAGED_PLUGINS="${CMAKE_INSTALL_FULL_DATADIR}/folio/plugins")
 
+if(APPLE)
+  # The app a person opens on macOS: Folio Dual.app, with its icon and the
+  # bundled plugins among its resources. mac/package.sh puts Qt and the other
+  # libraries inside and signs it. The bare `folio` above stays, for the tests.
+  set(folio_app_icon "${CMAKE_SOURCE_DIR}/mac/FolioDual.icns")
+  file(GLOB_RECURSE folio_app_plugins CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/plugins/*")
+  add_executable(folio_app MACOSX_BUNDLE src/main.cpp ${folio_app_icon} ${folio_app_plugins})
+  target_link_libraries(folio_app PRIVATE folio_core)
+  set_source_files_properties(${folio_app_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  foreach(plugin_file IN LISTS folio_app_plugins)
+    file(RELATIVE_PATH plugin_rel "${CMAKE_SOURCE_DIR}" "${plugin_file}")
+    get_filename_component(plugin_dir "${plugin_rel}" DIRECTORY)
+    set_source_files_properties("${plugin_file}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/${plugin_dir}" HEADER_FILE_ONLY TRUE)
+  endforeach()
+  set_target_properties(folio_app PROPERTIES
+    OUTPUT_NAME "Folio Dual"
+    MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/mac/Info.plist.in")
+endif()
+
 if(BUILD_TESTING)
   # The tests compile the same sources, run offscreen, and read the QML they
   # check straight from src/, or whole windows from the resources.

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Folio Dual</string>
+    <key>CFBundleDisplayName</key><string>Folio Dual</string>
+    <key>CFBundleExecutable</key><string>Folio Dual</string>
+    <key>CFBundleIdentifier</key><string>io.github.rjviator.FolioDual</string>
+    <key>CFBundleIconFile</key><string>FolioDual</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Folio Dual shows and manages the files in your Desktop folder.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Folio Dual shows and manages the files in your Documents folder.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Folio Dual shows and manages the files in your Downloads folder.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Folio Dual shows and manages the files on drives you plug in.</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>Folio Dual shows and manages the files on network drives.</string>
+</dict>
+</plist>

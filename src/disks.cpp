@@ -1,6 +1,8 @@
 #include "platform.h"
 #include "disks.h"
 
+#include <QStorageInfo>
+#include <QProcess>
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -317,8 +319,81 @@ QVariantMap Disks::formatOptions(const QString &type, const QString &label) {
     return options;
 }
 
+#ifdef __APPLE__
+// macOS's drives, as far as Folio goes there: what's mounted under /Volumes
+// is listed, each volume as a disk of its own, and let go through diskutil.
+// Erasing and writing whole disks are Linux's alone.
+class MacDisks : public Disks {
+public:
+    QList<Disk> list() override {
+        QList<Disk> disks;
+        for (const QStorageInfo &volume : QStorageInfo::mountedVolumes()) {
+            const QString root = QDir::cleanPath(volume.rootPath());
+            const QString device = QString::fromUtf8(volume.device());
+            if (!root.startsWith("/Volumes/") || !device.startsWith("/dev/") || !volume.isValid() || !volume.isReady())
+                continue;
+            Disk disk;
+            disk.block = disk.drive = disk.device = device;
+            disk.label = volume.name().isEmpty() ? QFileInfo(root).fileName() : volume.name();
+            disk.size = volume.bytesTotal();
+            disk.identity = device + '|' + disk.label + '|' + QString::number(disk.size);
+            disk.removable = disk.ejectable = true;
+            disk.readOnly = volume.isReadOnly();
+            Disk::Volume only;
+            only.block = only.device = device;
+            only.type = QString::fromUtf8(volume.fileSystemType());
+            only.label = disk.label;
+            only.mounts = {root};
+            disk.volumes = {only};
+            disk.mounts = {root};
+            disk.filesystems = {device};
+            disks << disk;
+        }
+        return disks;
+    }
+    QString unmount(const QString &filesystem) override { return diskutil({"unmount", filesystem}); }
+    QString eject(const Disk &disk) override {
+        // The whole disk goes, with every volume on it, as the Finder's eject does; one that can't (an inner volume of the Mac's own disk) is unmounted.
+        const QString whole = diskutil({"eject", disk.device});
+        return whole.isEmpty() ? whole : diskutil({"unmount", disk.device}).isEmpty() ? QString() : whole;
+    }
+    QString mount(const QString &filesystem, QString *mountPoint) override {
+        const QString problem = diskutil({"mount", filesystem});
+        if (problem.isEmpty() && mountPoint)
+            *mountPoint = QStorageInfo(filesystem).rootPath();
+        return problem;
+    }
+    QString lock(const QString &) override { return unsupported(); }
+    QString wipe(const QString &) override { return unsupported(); }
+    QString makeTable(const Disk &) override { return unsupported(); }
+    QString addPartition(const Disk &, const QString &, const QString &, QString *) override { return unsupported(); }
+    bool canFormat(const QString &) override { return false; }
+    QString open(const Disk &, int *) override { return unsupported(); }
+
+private:
+    static QString unsupported() { return tr("That isn't available on macOS."); }
+    static QString diskutil(const QStringList &arguments) {
+        QProcess process;
+        process.start("/usr/sbin/diskutil", arguments);
+        if (!process.waitForFinished(60000)) {
+            process.kill();
+            process.waitForFinished(2000);
+            return tr("The drive didn't answer.");
+        }
+        if (process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0)
+            return {};
+        const QString said = QString::fromUtf8(process.readAllStandardError() + process.readAllStandardOutput()).trimmed();
+        return said.isEmpty() ? tr("The drive couldn't be let go.") : said;
+    }
+};
+#endif
+
 std::shared_ptr<Disks> Disks::instance() {
     QMutexLocker locker(&s_lock);
+#ifdef __APPLE__
+    if (!s_instance)
+        s_instance = std::make_shared<MacDisks>();
+#endif
     if (!s_instance)
         s_instance = std::make_shared<UDisks>();
     return s_instance;
@@ -471,6 +546,15 @@ QList<Disk> Disks::parse(const Objects &objects) {
 }
 
 bool Disks::isSystemMount(const QString &root) {
+#ifdef __APPLE__
+    // What's plugged in or mounted by hand is under /Volumes; the rest is the Mac.
+    // A test's stand-in disks keep Linux's rule.
+    {
+        QMutexLocker locker(&s_lock);
+        if (s_instance && dynamic_cast<MacDisks *>(s_instance.get()))
+            return !root.startsWith("/Volumes/");
+    }
+#endif
     // Where the system itself lives; a drive mounted here is the computer,
     // not a device.
     static const QStringList roots{"/", "/boot", "/efi", "/home", "/var", "/usr", "/opt", "/srv",

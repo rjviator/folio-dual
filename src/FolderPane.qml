@@ -185,6 +185,16 @@ FocusScope {
                                        : qsTr("%Ln items will be deleted permanently. This can't be undone.", "", paths.length),
                     qsTr("Delete"), () => fileOps.deleteForever(paths))
     }
+    function confirmCloudDelete(paths) {
+        if (paths.length === 0)
+            return
+        const name = paths[0].slice(paths[0].lastIndexOf("/") + 1)
+        openConfirm(qsTr("Delete from the cloud?"),
+                    (paths.length === 1 ? qsTr("%1 is in a cloud folder, which has no trash here. It will be deleted there and go to the cloud service's own recycle bin.").arg(name)
+                                        : qsTr("%Ln items are in a cloud folder, which has no trash here. They will be deleted there and go to the cloud service's own recycle bin.", "", paths.length))
+                    + " " + qsTr("Undo can't reverse this."),
+                    qsTr("Delete"), () => fileOps.deleteForever(paths))
+    }
     function emptyTrash() {
         const count = fileOps.trashCount()
         if (count === 0)
@@ -373,6 +383,8 @@ FocusScope {
         // A pinned folder's pin, or a folder hidden from Home, follows it
         // through a rename, and through undoing and redoing one.
         function onRenamed(from, to) { places.renamed(from, to) }
+        // A cloud folder keeps no trash here: deleting there is asked about.
+        function onCloudDeleteAsked(paths) { pane.confirmCloudDelete(paths) }
         function onDone(folder, name) {
             // Done inside a folder opened in place (the list's tree): its
             // item is found by its whole path, now or once the folder's

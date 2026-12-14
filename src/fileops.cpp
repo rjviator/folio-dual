@@ -972,6 +972,24 @@ bool FileOps::removableDrive(const QString &path) {
 #endif
 }
 
+std::function<bool(const QString &)> FileOps::s_cloud;
+
+bool FileOps::cloudDrive(const QString &path) {
+    if (s_cloud)
+        return s_cloud(path);
+#ifdef __APPLE__
+    // The Mac's own Trash knows its cloud folders.
+    Q_UNUSED(path);
+    return false;
+#else
+    const QFileInfo item(path);
+    const QByteArray type = QStorageInfo(item.isSymLink() ? item.absolutePath() : path).fileSystemType();
+    static const QList<QByteArray> network{"fuse.rclone", "fuse.sshfs", "fuse.s3fs", "fuse.onedriver", "fuse.gvfsd-fuse",
+                                           "fuse.goofys", "fuse.gcsfuse", "davfs", "nfs", "nfs4", "cifs", "smb3", "smbfs"};
+    return network.contains(type);
+#endif
+}
+
 bool FileOps::dropMoves(const QString &path, const QString &folder) {
     // A drop moves, to another drive too, except from or to one that can be
     // taken out: what's on a stick or a card stays on it, and is copied.
@@ -1886,7 +1904,13 @@ void FileOps::extract(const QStringList &archives) {
         Lane::Files, archives);
 }
 
-void FileOps::trash(const QStringList &paths) {
+void FileOps::trash(const QStringList &asked) {
+    // What's in a cloud folder is deleted there, once the window has asked.
+    QStringList paths, cloud;
+    for (const QString &path : asked)
+        (cloudDrive(path) ? cloud : paths) << path;
+    if (!cloud.isEmpty())
+        emit cloudDeleteAsked(cloud);
     if (paths.isEmpty())
         return;
     const int count = paths.size();
@@ -1990,8 +2014,11 @@ QString FileOps::trashOne(const QString &path, QString *error) {
     }
 #endif
     const auto owner = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+    // What's replaced, or a copy undone, in a cloud folder comes to the home
+    // trash, copied: a trash in the cloud would be one more folder there.
+    const bool cloud = cloudDrive(path);
     if (QDir().mkpath(trash + "/files", owner) && QDir().mkpath(trash + "/info", owner)
-        && sameDrive(path, trash)) {
+        && (cloud || sameDrive(path, trash))) {
         const QByteArray note = "[Trash Info]\nPath=" + QUrl::toPercentEncoding(item.absoluteFilePath(), "/")
                                 + "\nDeletionDate=" + QDateTime::currentDateTime().toString("yyyy-MM-ddTHH:mm:ss").toUtf8() + "\n";
         // A name taken in either folder goes on to the next; a drive that
@@ -2008,6 +2035,14 @@ QString FileOps::trashOne(const QString &path, QString *error) {
             const bool written = info.write(note) == note.size() && info.flush();
             info.close();
             const QString trashed = trash + "/files/" + name;
+            if (cloud && written) {
+                if (!taken(trashed) && copyRecursively(path, trashed, error, true))
+                    return trashed;
+                info.remove();
+                if (taken(trashed) && error->isEmpty())
+                    continue;
+                return {};
+            }
             if (written && renameNoReplace(path, trashed))
                 return trashed;
             why = errno;

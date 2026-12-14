@@ -2449,6 +2449,51 @@ private slots:
         QVERIFY(QFile::exists(other->filePath("b.txt")));
     }
 
+    void trashInACloudFolderAsksToDeleteThere()
+    {
+        // A cloud folder gets no trash of its own: trashing there asks to
+        // delete instead, and leaves everything as it was until then.
+        QTemporaryDir home, cloud, here;
+        const auto data = dataHomeAt(home.path());
+        write(cloud.filePath("a.txt"), "a");
+        write(here.filePath("b.txt"), "b");
+        const QString root = cloud.path();
+        FileOps::s_cloud = [root](const QString &path) { return path.startsWith(root); };
+        const auto restore = qScopeGuard([] { FileOps::s_cloud = nullptr; });
+        FileOps ops;
+        QSignalSpy asked(&ops, &FileOps::cloudDeleteAsked);
+        ops.trash({cloud.filePath("a.txt"), here.filePath("b.txt")});
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.first().first().toStringList(), QStringList{cloud.filePath("a.txt")});
+        QTRY_VERIFY(!QFile::exists(here.filePath("b.txt")));
+        QVERIFY(QFile::exists(cloud.filePath("a.txt")));
+        QCOMPARE(QDir(root).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden), QStringList{"a.txt"});
+    }
+
+    void trashOneFromACloudFolderGoesToTheHomeTrash()
+    {
+        // What's replaced in a cloud folder is copied to the home trash, and
+        // no trash folder is made in the cloud.
+        QTemporaryDir home, cloud;
+        const auto data = dataHomeAt(home.path());
+        write(cloud.filePath("a.txt"), "old");
+        QDir().mkpath(cloud.filePath("dir/inner"));
+        write(cloud.filePath("dir/inner/b.txt"), "b");
+        const QString root = cloud.path();
+        FileOps::s_cloud = [root](const QString &path) { return path.startsWith(root); };
+        const auto restore = qScopeGuard([] { FileOps::s_cloud = nullptr; });
+        QString error;
+        const QString trashed = FileOps::trashOne(cloud.filePath("a.txt"), &error);
+        QCOMPARE(trashed, home.filePath("Trash/files/a.txt"));
+        QVERIFY(!QFile::exists(cloud.filePath("a.txt")));
+        QCOMPARE(FileOps::originalPath(trashed), cloud.filePath("a.txt"));
+        write(cloud.filePath("a.txt"), "again");
+        QCOMPARE(FileOps::trashOne(cloud.filePath("a.txt"), &error), home.filePath("Trash/files/a.txt.2"));
+        QCOMPARE(FileOps::trashOne(cloud.filePath("dir"), &error), home.filePath("Trash/files/dir"));
+        QVERIFY(QFile::exists(home.filePath("Trash/files/dir/inner/b.txt")));
+        QVERIFY(QDir(root).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden));
+    }
+
     void fileOpsDropMovesFromEveryDrive()
     {
         // Each dropped file is moved, from the folder's drive or another

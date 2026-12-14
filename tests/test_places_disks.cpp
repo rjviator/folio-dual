@@ -3785,7 +3785,8 @@ private slots:
         QQuickItem *unmountedGlyph = glyphItem(unmountedRow);
         QVERIFY(mountedGlyph && unmountedGlyph);
         QCOMPARE(mountedGlyph->opacity(), 1.0);
-        QCOMPARE(mountedGlyph->property("color").value<QColor>().rgba(), theme.foreground().rgba());
+        // With icons in color, a drive is orange, as a disc image is in the file list.
+        QCOMPARE(mountedGlyph->property("color").value<QColor>().rgba(), theme.kindColor("disc", theme.foreground()).rgba());
         QVERIFY(unmountedGlyph->opacity() < 1.0);
         QCOMPARE(unmountedGlyph->property("color").value<QColor>().rgba(), theme.secondaryForeground().rgba());
 

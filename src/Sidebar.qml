@@ -398,8 +398,24 @@ Rectangle {
             Glyph {
                 name: row.mark && row.mark.icon ? row.mark.icon : row.glyph
                 opacity: !row.glyph ? 0 : row.dimmed && !row.pointerHovered && !row.keyed ? 0.65 : 1
-                color: row.active ? theme.brightForeground
+                readonly property color plain: row.active ? theme.brightForeground
                      : row.dimmed && !row.pointerHovered && !row.keyed ? theme.secondaryForeground : theme.foreground
+                // With icons in color, a place takes the color of what it
+                // holds, as the file list's icons do; a plugin's own mark stays plain.
+                readonly property string kind: row.mark && row.mark.icon ? ""
+                     : ({folder: "folder", documents: "document", pictures: "image", music: "audio",
+                         videos: "video", downloads: "spreadsheet", drive: "disc"})[row.glyph] || ""
+                readonly property color ink: {
+                    theme.background // Re-read with the theme.
+                    // An unmounted drive, or anything else dimmed, stays quiet.
+                    if (!theme.colorIcons || row.dimmed && !row.pointerHovered && !row.keyed)
+                        return plain
+                    if (row.glyph === "recent" || row.glyph === "trash")
+                        return theme.secondaryForeground
+                    return kind ? theme.kindColor(kind, plain) : plain
+                }
+                color: ink
+                fill: kind === "folder" && theme.colorIcons ? Qt.alpha(ink, 0.28) : "transparent"
             }
             ColumnLayout {
                 Layout.fillWidth: true

@@ -674,6 +674,11 @@ FolderModel::Entry entryFromStat(const QString &name, const QString &fullPath, c
         e.kind = std::move(kind);
         e.extension = ext.toUpper();
     }
+#ifdef __APPLE__
+    // An app is a folder on disk, but one thing to open, as in Finder.
+    if (e.isDir && name.endsWith(QLatin1String(".app"), Qt::CaseInsensitive))
+        FolderModel::makeApp(e);
+#endif
     return e;
 }
 
@@ -1026,6 +1031,13 @@ bool FolderModel::s_finderViews = true;
 #else
 bool FolderModel::s_finderViews = false;
 #endif
+void FolderModel::makeApp(Entry &e) {
+    e.isDir = false;
+    e.mime = appMime();
+    e.kind = QStringLiteral("app");
+    e.extension = QStringLiteral("APP");
+}
+
 QString FolderModel::s_applications = QStringLiteral("/Applications");
 QString FolderModel::s_systemApplications = QStringLiteral("/System/Applications");
 QString FolderModel::s_mobileDocuments;
@@ -1143,6 +1155,10 @@ FolderModel::Entry FolderModel::entryFor(const QFileInfo &info, const QMimeDatab
                      : mimes.mimeTypeForFile(info, QMimeDatabase::MatchExtension).name();
     e.kind = kindForMime(e.mime, e.isDir ? QString() : info.suffix());
     e.extension = e.isDir ? QString() : info.suffix().toUpper();
+#ifdef __APPLE__
+    if (e.isDir && e.name.endsWith(QLatin1String(".app"), Qt::CaseInsensitive))
+        makeApp(e);
+#endif
     return e;
 }
 

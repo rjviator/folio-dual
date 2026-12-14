@@ -153,7 +153,7 @@ Item {
                 // for what is one (a photo, a video's frame): a page's would
                 // be a grey speck where the icon says the kind at a glance.
                 source: row.isDir || row.kind === "item" || backend.readsAsText(row.kind, row.mime)
-                        || (theme.colorIcons && row.zoom <= 1.25 && row.kind !== "image" && row.kind !== "video")
+                        || (theme.colorIcons && row.zoom <= 1.25 && row.kind !== "image" && row.kind !== "video" && row.kind !== "app")
                         ? "" : Format.thumb(row.path, row.mime, 128, row.modified)
                 visible: status === Image.Ready
             }

@@ -87,6 +87,9 @@ function summary(item, type, kind) {
         return qsTr("Link loop")
     if (k === "unreadable")
         return qsTr("Unreadable link")
+    // A Mac app: what it is says enough; its size on disk isn't the folder's.
+    if (k === "app")
+        return qsTr("Application")
     if (k === "folder" || (!kind && item.isDir))
         return item.itemCount === 0 ? qsTr("Folder · Empty") : item.itemCount > 0 ? qsTr("Folder · %Ln items", "", item.itemCount) : qsTr("Folder")
     return qsTr("%1 · %2").arg(type || item.mime).arg(size(item.size))
@@ -139,6 +142,7 @@ function kindGlyph(kind) {
     case "database": return "database"
     case "package": return "package"
     case "executable": return "executable"
+    case "app": return "apps"
     default: return "file"
     }
 }

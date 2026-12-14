@@ -3,6 +3,11 @@
 #include "foldermodel.h"
 #include "mounter.h"
 
+#ifdef __APPLE__
+// finder_mac.mm
+QImage folioMacIcon(const QString &path, int pixels);
+#endif
+
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QtEndian>
@@ -413,8 +418,14 @@ Thumbnails::CacheLookup Thumbnails::probeCache(const QString &path, int size, bo
     }
 
     const QFileInfo info(path);
+#ifdef __APPLE__
+    // A Mac app is a folder, pictured by its icon.
+    const bool app = info.isDir() && path.endsWith(QLatin1String(".app"), Qt::CaseInsensitive);
+#else
+    const bool app = false;
+#endif
     // Thumbnails of the cache itself would recurse forever.
-    if (!info.isFile() || info.absoluteFilePath().startsWith(m_cache + "/"))
+    if ((!info.isFile() && !app) || info.absoluteFilePath().startsWith(m_cache + "/"))
         return CacheLookup::Failed;
 
     const QDateTime modified = info.lastModified();
@@ -487,6 +498,12 @@ QImage Thumbnails::generate(const QString &path, const QString &mime, int pixels
                             const std::function<bool()> &stop) const {
     if (stop && stop())
         return {};
+#ifdef __APPLE__
+    if (mime == FolderModel::appMime()) {
+        attempted = true;
+        return folioMacIcon(path, pixels);
+    }
+#endif
     // Common photo formats decode fastest in-process; anything Qt can't read
     // (HEIC, JPEG XL) falls through to the installed thumbnailers.
     if (mime.startsWith("image/")) {

@@ -36,6 +36,7 @@ bool folioMacDockMenu(const QString &title, std::function<void()> newWindow);
 #include "places.h"
 #include "plugins.h"
 #include "previewer.h"
+#include "quicklookitem.h"
 #include "theme.h"
 #include "thumbnails.h"
 #include "translator.h"
@@ -176,6 +177,7 @@ static void setUp(QGuiApplication &app) {
     qmlRegisterType<DragPicture>("Folio", 1, 0, "DragPicture");
     qmlRegisterType<KineticScroll>("Folio", 1, 0, "KineticScroll");
     qmlRegisterType<HeldDrag>("Folio", 1, 0, "HeldDrag");
+    qmlRegisterType<QuickLookItem>("Folio", 1, 0, "QuickLookItem");
     InputMode::registerQml();
 }
 

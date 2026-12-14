@@ -66,7 +66,14 @@ static GDesktopAppInfo *g_desktop_app_info_new(const char *id) {
 // trash_mac.mm
 QString folioMacTrash(const QString &path, QString *error);
 // finder_mac.mm
-bool folioMacOpenApp(const QString &path);
+bool folioMacOpen(const QString &path);
+void folioMacOpenWith(const QString &path, const QString &app);
+QVariantList folioMacAppsFor(const QString &path, const QString &mime);
+QString folioMacDefaultAppName(const QString &mime);
+bool folioMacSetDefaultApp(const QString &path, const QString &app);
+// With no screen (the tests, a screenshot run) there's nobody to open an
+// app for, and nothing of the Mac's own settings is to be changed.
+static bool macHasScreen() { return QGuiApplication::platformName() == QLatin1String("cocoa"); }
 #endif
 #include <gio/gio.h>
 #define signals Q_SIGNALS
@@ -2940,10 +2947,14 @@ QString FileOps::defaultAppName(const QString &mime) {
     if (const auto it = cache.defaultNames.constFind(mime); it != cache.defaultNames.cend())
         return *it;
     QString name;
+#ifdef __APPLE__
+    name = folioMacDefaultAppName(mime);
+#else
     if (GAppInfo *app = defaultAppInfo(mime)) {
         name = appName(app);
         g_object_unref(app);
     }
+#endif
     cache.defaultNames.insert(mime, name);
     return name;
 }
@@ -2952,6 +2963,11 @@ QString FileOps::defaultAppFor(const QString &path) {
     const QString mime = mimeFor(path);
     if (mime == "inode/symlink")
         return {};
+#ifdef __APPLE__
+    const QVariantList apps = folioMacAppsFor(path, mime);
+    return !apps.isEmpty() && apps.first().toMap().value("isDefault").toBool()
+        ? apps.first().toMap().value("id").toString() : QString();
+#endif
     GAppInfo *app = defaultAppInfo(mime);
     if (!app)
         return {};
@@ -2964,13 +2980,15 @@ QString FileOps::openInDefaultApp(const QString &path) {
     if (const QString problem = linkProblem(path); !problem.isEmpty())
         return problem;
 #ifdef __APPLE__
-    if (path.endsWith(QLatin1String(".app"), Qt::CaseInsensitive) && QFileInfo(path).isDir()) {
-        if (!folioMacOpenApp(path))
-            return tr("%1 couldn't be started.").arg(QFileInfo(path).completeBaseName());
-        FolderModel::recordRecentAsync(path);
-        return {};
-    }
-#endif
+    // macOS knows which app opens what, and an app is started the same way.
+    const QFileInfo info(path);
+    if (!macHasScreen() || !folioMacOpen(path))
+        return info.isDir() && path.endsWith(QLatin1String(".app"), Qt::CaseInsensitive)
+            ? tr("%1 couldn't be started.").arg(info.completeBaseName())
+            : tr("No app is set up to open %1.").arg(info.fileName());
+    FolderModel::recordRecentAsync(path);
+    return {};
+#else
     // xdg-open asks only for the file's exact type, so a type with no
     // default of its own (Ruby, C++, shell scripts) opened nothing at all.
     const QString id = defaultAppFor(path);
@@ -2978,12 +2996,17 @@ QString FileOps::openInDefaultApp(const QString &path) {
     if (id.isEmpty())
         return missing;
     return launchDesktopApp(path, id, missing);
+#endif
 }
 
 QVariantList FileOps::appsFor(const QString &path, const QString &knownMime) const {
     const QString mime = knownMime.isEmpty() ? mimeFor(path) : knownMime;
     if (mime.isEmpty() || mime == "inode/symlink")
         return {};
+#ifdef __APPLE__
+    // By the file itself where there is one: macOS knows its type best.
+    return folioMacAppsFor(path, mime);
+#endif
     AppCache &cache = appCache();
     if (const auto it = cache.appsByMime.constFind(mime); it != cache.appsByMime.cend())
         return *it;
@@ -3025,7 +3048,25 @@ QVariantList FileOps::allApps(const QString &path, const QString &knownMime) con
     if (!cache.hasAllApps) {
         QVariantList apps;
         QSet<QString> ids;
+#ifdef __APPLE__
+        // Every app in the Applications folders, as Finder's Open With lists them.
+        for (const QString &folder : {FolderModel::s_applications, FolderModel::s_systemApplications,
+                                      QDir::homePath() + QStringLiteral("/Applications")}) {
+            for (const QString &sub : {QString(), QStringLiteral("/Utilities")}) {
+                const QDir dir(folder + sub);
+                for (const QString &name : dir.entryList({"*.app"}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+                    const QString id = dir.filePath(name);
+                    if (ids.contains(id))
+                        continue;
+                    ids.insert(id);
+                    apps << QVariantMap{{"id", id}, {"name", QFileInfo(name).completeBaseName()}};
+                }
+            }
+        }
+        GList *all = nullptr;
+#else
         GList *all = g_app_info_get_all();
+#endif
         for (GList *l = all; l; l = l->next) {
             auto *info = G_APP_INFO(l->data);
             // An app that takes a file or a URL: a calculator has nothing to do
@@ -3075,11 +3116,28 @@ void FileOps::openWith(const QString &path, const QString &appId) {
         emit failed(problem);
         return;
     }
+#ifdef __APPLE__
+    if (!macHasScreen() || !QFileInfo(appId).isDir()) {
+        emit failed(tr("No app is set up to open %1.").arg(QFileInfo(path).fileName()));
+        return;
+    }
+    folioMacOpenWith(path, appId);
+    FolderModel::recordRecentAsync(path);
+#else
     if (const QString problem = launchDesktopApp(path, appId); !problem.isEmpty())
         emit failed(problem);
+#endif
 }
 
 void FileOps::setDefaultApp(const QString &path, const QString &appId) {
+#ifdef __APPLE__
+    if (macHasScreen() && QFileInfo(appId).isDir() && folioMacSetDefaultApp(path, appId))
+        ++s_appCacheEpoch;
+    else
+        emit failed(tr("Couldn't make %1 the default app for %2: %3")
+                        .arg(QFileInfo(appId).completeBaseName(), QFileInfo(path).fileName(), QString()));
+    return;
+#endif
     GDesktopAppInfo *app = g_desktop_app_info_new(appId.toUtf8().constData());
     if (!app)
         return;

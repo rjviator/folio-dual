@@ -124,6 +124,11 @@ function page(path, px, modified, paper, ink) {
 }
 
 // The glyph name for a file's kind, shared across list, columns, grid and details.
+// A name as it's shown: a Mac app without its ".app", as Finder shows it.
+function shown(name, kind) {
+    return kind === "app" && name && name.toLowerCase().endsWith(".app") ? name.slice(0, -4) : (name || "")
+}
+
 function kindGlyph(kind) {
     switch (kind) {
     case "folder": return "folder"

@@ -32,11 +32,16 @@ FolioMenu {
         currentIndex = 0
     }
 
+    // A place the system keeps (iCloud Drive) is only opened from here.
+    readonly property bool fixed: !!place.fixed
+
     FolioMenuItem {
+        shown: !menu.fixed
         text: qsTr("Rename…")
         onTriggered: menu.renameRequested(menu.place.path)
     }
     FolioMenuItem {
+        shown: !menu.fixed
         text: menu.pinned ? qsTr("Unpin") : qsTr("Hide")
         onTriggered: menu.pinned ? places.unpin(menu.place.path) : places.hideFromHome(menu.place.path)
     }
@@ -57,8 +62,9 @@ FolioMenu {
         text: qsTr("Open in New Tab")
         onTriggered: menu.newTabRequested(menu.place.path)
     }
-    MenuLine { }
+    MenuLine { shown: !menu.fixed }
     FolioMenuItem {
+        shown: !menu.fixed
         text: menu.shifted ? qsTr("Delete…") : qsTr("Trash")
         onTriggered: menu.shifted ? menu.deleteRequested(menu.place.path) : menu.trashRequested(menu.place.path)
     }

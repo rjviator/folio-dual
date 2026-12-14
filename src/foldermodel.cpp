@@ -1010,8 +1010,89 @@ QVector<FolderModel::Entry> FolderModel::list(const QString &path, bool showHidd
         entries.push_back(entryFromStat(name, prefix + name, ok ? &st : nullptr, mimes, linkError));
     }
     ::closedir(dir);
+    if (s_finderViews) {
+        QSet<QString> taken;
+        for (const Entry &e : std::as_const(entries))
+            taken.insert(e.name);
+        entries += finderExtras(absPath, showHidden, taken);
+    }
     sortEntries(entries, sort, locale, foldersFirst);
     return entries;
+}
+
+#ifdef __APPLE__
+QString folioMacDisplayName(const QString &path);
+bool FolderModel::s_finderViews = true;
+#else
+bool FolderModel::s_finderViews = false;
+#endif
+QString FolderModel::s_applications = QStringLiteral("/Applications");
+QString FolderModel::s_systemApplications = QStringLiteral("/System/Applications");
+QString FolderModel::s_mobileDocuments;
+
+QString FolderModel::mobileDocuments() {
+    return s_mobileDocuments.isEmpty() ? QDir::homePath() + QStringLiteral("/Library/Mobile Documents")
+                                       : s_mobileDocuments;
+}
+
+QString FolderModel::iCloudDrive() {
+    return mobileDocuments() + QStringLiteral("/com~apple~CloudDocs");
+}
+
+QString FolderModel::appCloudName(const QString &documents) {
+    const QString root = mobileDocuments() + QLatin1Char('/');
+    if (!documents.startsWith(root) || !documents.endsWith(QLatin1String("/Documents")))
+        return {};
+    const QString container = documents.mid(root.length()).chopped(10);
+    if (container.isEmpty() || container.contains(QLatin1Char('/')) || container.startsWith(QLatin1Char('.'))
+        || container == QLatin1String("com~apple~CloudDocs"))
+        return {};
+#ifdef __APPLE__
+    // The Mac knows each app's own name for its folder, in the user's language.
+    for (const QString &path : {documents, root + container}) {
+        const QString name = folioMacDisplayName(path);
+        if (!name.isEmpty() && name != QLatin1String("Documents") && !name.contains(QLatin1Char('~')))
+            return name;
+    }
+#endif
+    // Otherwise the app's name ends its id: com~apple~Pages, iCloud~md~obsidian.
+    QString name = container.section(QLatin1Char('~'), -1);
+    if (!name.isEmpty())
+        name[0] = name[0].toUpper();
+    return name;
+}
+
+QVector<FolderModel::Entry> FolderModel::finderExtras(const QString &path, bool showHidden,
+                                                      const QSet<QString> &taken) {
+    QVector<Entry> extras;
+    QMimeDatabase mimes;
+    auto add = [&](const QString &name, const QString &full) {
+        if (name.isEmpty() || taken.contains(name))
+            return;
+        struct stat st{};
+        int linkError = 0;
+        const bool ok = statEntry(AT_FDCWD, QFile::encodeName(full).constData(), &st, &linkError);
+        extras.push_back(entryFromStat(name, full, ok ? &st : nullptr, mimes, linkError));
+    };
+    const QString apps = QDir::cleanPath(s_applications);
+    if (path == apps || path.startsWith(apps + QLatin1Char('/'))) {
+        // Apple's own apps live apart, on the system's sealed volume, and
+        // Finder shows them in Applications (and its Utilities) with the rest.
+        const QString system = QDir::cleanPath(s_systemApplications) + path.mid(apps.length());
+        QDir dir(system);
+        dir.setFilter(QDir::AllEntries | QDir::NoDotAndDotDot | (showHidden ? QDir::Hidden : QDir::Filters()));
+        for (const QString &name : dir.entryList())
+            add(name, dir.filePath(name));
+    } else if (path == iCloudDrive()) {
+        // Each app's iCloud folder shows in iCloud Drive by the app's name.
+        QDir root(mobileDocuments());
+        for (const QString &container : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QString documents = root.filePath(container) + QStringLiteral("/Documents");
+            if (QFileInfo(documents).isDir())
+                add(appCloudName(documents), documents);
+        }
+    }
+    return extras;
 }
 
 bool FolderModel::isTrash(const QString &path) {

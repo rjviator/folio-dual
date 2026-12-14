@@ -113,6 +113,12 @@ QString Backend::title() const {
         return tr("Trash");
     if (p == m_home)
         return tr("Home");
+    if (FolderModel::s_finderViews) {
+        if (p == FolderModel::iCloudDrive())
+            return tr("iCloud Drive");
+        if (const QString app = FolderModel::appCloudName(p); !app.isEmpty())
+            return app;
+    }
     if (p == "/")
         return tr("Computer");
     if (QFileInfo(p).absolutePath() == gvfsRoot())
@@ -136,7 +142,21 @@ QVariantList Backend::crumbs() const {
         return {QVariantMap{{"name", tr("Trash")}, {"path", p}}};
     QString base = "/";
     QString label = "/";
-    if (p == m_home || p.startsWith(m_home + "/")) {
+    QVariantList crumbs;
+    // iCloud Drive starts where Finder starts it, not deep in Library, and an
+    // app's iCloud folder sits in it by the app's name.
+    const QString cloud = FolderModel::iCloudDrive();
+    const QString mobile = FolderModel::mobileDocuments() + "/";
+    const QString appFolder = p.startsWith(mobile) ? mobile + p.mid(mobile.length()).section('/', 0, 1) : QString();
+    const QString app = FolderModel::s_finderViews ? FolderModel::appCloudName(appFolder) : QString();
+    if (FolderModel::s_finderViews && (p == cloud || p.startsWith(cloud + "/"))) {
+        base = cloud;
+        label = tr("iCloud Drive");
+    } else if (!app.isEmpty()) {
+        crumbs << QVariantMap{{"name", tr("iCloud Drive")}, {"path", cloud}};
+        base = appFolder;
+        label = app;
+    } else if (p == m_home || p.startsWith(m_home + "/")) {
         base = m_home;
         label = "~";
     } else if (p.startsWith(gvfsRoot() + "/")) {
@@ -148,7 +168,7 @@ QVariantList Backend::crumbs() const {
         label = driveName(drive);
     }
 
-    QVariantList crumbs{QVariantMap{{"name", label}, {"path", base}}};
+    crumbs << QVariantMap{{"name", label}, {"path", base}};
     const QString rest = p.mid(base.length());
     QString walk = base;
     for (const QString &part : rest.split('/', Qt::SkipEmptyParts)) {
@@ -451,12 +471,14 @@ void Backend::goUp() {
     // nothing above them.
     if (FolderModel::isView(path()) || path() == trashPath())
         return;
-    const QString parent = QFileInfo(path()).absolutePath();
+    // Above an app's iCloud folder is iCloud Drive, where Finder shows it.
+    const QString app = FolderModel::s_finderViews ? FolderModel::appCloudName(path()) : QString();
+    const QString parent = app.isEmpty() ? QFileInfo(path()).absolutePath() : FolderModel::iCloudDrive();
     if (parent == path())
         return;
     // Arriving back in the parent keeps the folder we came from selected, so
     // going up and down again is one keystroke each way.
-    go(parent, true, Arrival::LeftBehind, QFileInfo(path()).fileName());
+    go(parent, true, Arrival::LeftBehind, app.isEmpty() ? QFileInfo(path()).fileName() : app);
 }
 
 // A folder in the history that's gone (deleted, or on a machine that went

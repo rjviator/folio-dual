@@ -2466,6 +2466,7 @@ private slots:
                     property var clash: ({ name: "report.pdf", folder: "Documents", merge: false, others: 5 })
                     signal renamed(string from, string to)
                     signal cloudDeleteAsked(var paths)
+                    signal moved(string from, string to)
                     signal done(string folder, string name)
                     signal failed(string message)
                     signal asked()

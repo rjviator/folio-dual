@@ -319,7 +319,6 @@
   "Nothing matches “%1”": "Nothing matches “%1”",
   "Oldest": "Oldest",
   "Oldest first": "Oldest first",
-  "Only folders can be pinned.": "Only folders can be pinned.",
   "Open": "Open",
   "Open (⏎)": "Open (⏎)",
   "Open Folder": "Open Folder",
@@ -576,5 +575,8 @@
     "one": "%Ln item is in a cloud folder, which has no trash here. It will be deleted there and go to the cloud service's own recycle bin.",
     "other": "%Ln items are in a cloud folder, which has no trash here. They will be deleted there and go to the cloud service's own recycle bin."
   },
-  "Undo can't reverse this.": "Undo can't reverse this."
+  "Undo can't reverse this.": "Undo can't reverse this.",
+  "%1 isn't there anymore. Unpin it from its menu.": "%1 isn't there anymore. Unpin it from its menu.",
+  "Show in Folder": "Show in Folder",
+  "Only what's there can be pinned.": "Only what's there can be pinned."
 }

@@ -19,6 +19,8 @@ FolioMenu {
     signal trashRequested(string path)
     signal deleteRequested(string path)
     signal movePinRequested(string path, string destination)
+    signal openRequested(var place)
+    signal showRequested(var place)
 
     // Opens at the pointer (`at`, in the window), or (from the keyboard)
     // beside the row, with its first entry already highlighted. When opened
@@ -29,10 +31,32 @@ FolioMenu {
         pinned = isPinned
         syncShift(ignoreInitialShift)
         openAt(near, at)
+        // The first entry shown: a folder's menu has no Open.
         currentIndex = 0
+        for (let i = 0; i < count; ++i)
+            if (itemAt(i) && itemAt(i).visible) {
+                currentIndex = i
+                break
+            }
     }
 
+    // A pinned file: opened, shown in its folder, moved among the other
+    // pinned files, or unpinned.
+    readonly property bool file: !!place.file
+    function sameKind(at) { const pin = places.pinned[at]; return !!pin && !!pin.file === menu.file }
+
     FolioMenuItem {
+        shown: menu.file
+        text: qsTr("Open")
+        onTriggered: menu.openRequested(menu.place)
+    }
+    FolioMenuItem {
+        shown: menu.file
+        text: qsTr("Show in Folder")
+        onTriggered: menu.showRequested(menu.place)
+    }
+    FolioMenuItem {
+        shown: !menu.file
         text: qsTr("Rename…")
         onTriggered: menu.renameRequested(menu.place.path)
     }
@@ -42,23 +66,24 @@ FolioMenu {
     }
     FolioMenuItem {
         shown: menu.pinned && places.pinned.length > 1
-        enabled: menu.pinIndex > 0
+        enabled: menu.pinIndex > 0 && menu.sameKind(menu.pinIndex - 1)
         text: qsTr("Move Up")
         onTriggered: menu.movePinRequested(menu.place.path, places.pinned[menu.pinIndex - 1].path)
     }
     FolioMenuItem {
         shown: menu.pinned && places.pinned.length > 1
-        enabled: menu.pinIndex >= 0 && menu.pinIndex < places.pinned.length - 1
+        enabled: menu.pinIndex >= 0 && menu.pinIndex < places.pinned.length - 1 && menu.sameKind(menu.pinIndex + 1)
         text: qsTr("Move Down")
         onTriggered: menu.movePinRequested(menu.place.path, places.pinned[menu.pinIndex + 1].path)
     }
     FolioMenuItem {
-        shown: typeof chooser === "undefined" || !chooser
+        shown: (typeof chooser === "undefined" || !chooser) && !menu.file
         text: qsTr("Open in New Tab")
         onTriggered: menu.newTabRequested(menu.place.path)
     }
-    MenuLine { }
+    MenuLine { shown: !menu.file }
     FolioMenuItem {
+        shown: !menu.file
         text: menu.shifted ? qsTr("Delete…") : qsTr("Trash")
         onTriggered: menu.shifted ? menu.deleteRequested(menu.place.path) : menu.trashRequested(menu.place.path)
     }

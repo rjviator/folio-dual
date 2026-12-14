@@ -1,5 +1,8 @@
 // folio — Omarchy's file manager: airy, keyboard-first, and following the theme.
 
+#include <QWindow>
+#include <QQuickWindow>
+#include <QSettings>
 #include <QDir>
 #include <QEventLoopLocker>
 #include <QFileInfo>
@@ -155,6 +158,10 @@ static void setUp(QGuiApplication &app) {
     app.setApplicationName("folio-dual");
     // Folio Dual keeps its settings apart from Folio's: ~/.config/folio-dual/folio-dual.conf.
     app.setOrganizationName("folio-dual");
+#ifdef __APPLE__
+    // Settings are a file, as on Linux: the plugins read it as one.
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+#endif
     app.setWindowIcon(QIcon::fromTheme("folio"));
     QQuickStyle::setStyle("Material");
     // Creatable too: the column view lists each folder on the way here.
@@ -319,6 +326,25 @@ int main(int argc, char *argv[]) {
         appArgv = preQt.chooserArgv.data();
     }
     QGuiApplication app(appArgc, appArgv);
+    // For looking at a build where the screen can't be photographed from
+    // outside: FOLIO_SHOT=<file> saves each window as a picture, a few seconds in
+    // and then every few seconds.
+    if (const QString shot = qEnvironmentVariable("FOLIO_SHOT"); !shot.isEmpty()) {
+        auto *timer = new QTimer(&app);
+        QObject::connect(timer, &QTimer::timeout, &app, [shot] {
+            int n = 0;
+            for (QWindow *window : QGuiApplication::topLevelWindows()) {
+                auto *quick = qobject_cast<QQuickWindow *>(window);
+                if (!quick || !quick->isVisible())
+                    continue;
+                QString file = shot;
+                if (n++ > 0)
+                    file.replace(QStringLiteral(".png"), QStringLiteral("-%1.png").arg(n));
+                quick->grabWindow().save(file);
+            }
+        });
+        timer->start(3000);
+    }
 
     // Inspect arguments after QGuiApplication has stripped Qt's own flags
     // (`-platform`, `-reverse`, etc.).

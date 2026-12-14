@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "test_helpers.h"
 
 #include <QDragLeaveEvent>

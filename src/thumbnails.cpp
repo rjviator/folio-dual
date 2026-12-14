@@ -1,3 +1,4 @@
+#include "userdirs.h"
 #include "thumbnails.h"
 #include "foldermodel.h"
 #include "mounter.h"
@@ -154,7 +155,7 @@ bool run(QProcess &process, const QString &program, const QStringList &args, int
 Thumbnails::Thumbnails(const QString &cacheDirectory, const QStringList &thumbnailerDirectories,
                        const QString &remoteRoot, int patience)
     : m_cache(cacheDirectory.isEmpty()
-                  ? QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/thumbnails"
+                  ? UserDirs::cache() + "/thumbnails"
                   : cacheDirectory),
       m_sharpRoot(QFileInfo(m_cache).absolutePath() + "/folio/sharp/"),
       m_remoteRoot(remoteRoot.isEmpty() ? Mounter::root() : remoteRoot),

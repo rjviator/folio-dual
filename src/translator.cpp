@@ -1,3 +1,4 @@
+#include "userdirs.h"
 #include "translator.h"
 #include "pathwatch.h"
 
@@ -109,7 +110,7 @@ QString Translator::pluralCategory(const QString &code, long long count) {
 Translator::Translator(const QString &languageFile, const QString &catalogDirectory, QObject *parent)
     : QTranslator(parent),
       m_languageFile(languageFile.isEmpty()
-                         ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/omarchy/language"
+                         ? UserDirs::config() + "/omarchy/language"
                          : languageFile),
       m_catalogDirectory(catalogDirectory) {
     m_debounce.setSingleShot(true);

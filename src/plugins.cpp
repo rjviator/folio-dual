@@ -1,3 +1,4 @@
+#include "userdirs.h"
 #include "plugins.h"
 #include "mounter.h"
 #include "translator.h"
@@ -206,7 +207,7 @@ QStringList Plugins::defaultFolders() {
     if (packaged.isEmpty())
         packaged = QFileInfo::exists(checkout + "/CMakeLists.txt") ? QDir::cleanPath(checkout + "/plugins")
                                                               : QStringLiteral(FOLIO_PACKAGED_PLUGINS);
-    return {packaged, QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/folio/plugins"};
+    return {packaged, UserDirs::data() + "/folio/plugins"};
 }
 
 std::optional<Plugins::Manifest> Plugins::parseManifest(const QByteArray &json, QString *error) {

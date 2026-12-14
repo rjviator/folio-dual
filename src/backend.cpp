@@ -1,3 +1,4 @@
+#include "platform.h"
 #include "backend.h"
 #include "fileops.h"
 #include "previewer.h"
@@ -924,7 +925,7 @@ Backend::~Backend() {
 }
 
 QString Backend::trashPath() const {
-    return QDir::cleanPath(FileOps::homeTrash() + "/files");
+    return QDir::cleanPath(FileOps::trashFiles(FileOps::homeTrash()));
 }
 
 QString Backend::typedPath() const {

@@ -1,3 +1,4 @@
+#include "userdirs.h"
 #include "places.h"
 #include "disks.h"
 #include "fileops.h"
@@ -216,12 +217,12 @@ void Places::refreshPlaces() {
     // Views: lists that aren't a folder of their own. The sidebar names
     // them, so a language switch renames them at once.
     m_views = {QVariantMap{{"path", FolderModel::recentPath()}, {"icon", "recent"}},
-               QVariantMap{{"path", QDir::cleanPath(FileOps::homeTrash() + "/files")}, {"icon", "trash"}}};
+               QVariantMap{{"path", QDir::cleanPath(FileOps::trashFiles(FileOps::homeTrash()))}, {"icon", "trash"}}};
 }
 
 QString Places::configPath() const {
     // Tests use a temporary home, whose settings live inside it.
-    return m_realHome ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+    return m_realHome ? UserDirs::config()
                       : m_home + "/.config";
 }
 

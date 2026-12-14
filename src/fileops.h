@@ -302,6 +302,12 @@ public:
     static bool dropMoves(const QString &path, const QString &folder);
     // For the tests: answers removableDrive in its place.
     static std::function<bool(const QString &)> s_removable;
+    // Whether `path` is in a folder served over the network (a cloud
+    // drive through rclone, a share): its own trash there would be one more
+    // folder everyone sharing it sees, so nothing is trashed there.
+    static bool cloudDrive(const QString &path);
+    // Tests stand in for the mounts with this.
+    static std::function<bool(const QString &)> s_cloud;
     // The home trash, where g_file_trash puts things: $XDG_DATA_HOME/Trash.
     static QString homeTrash();
     // Where a trash folder keeps its items, and the notes of where each came from.
@@ -356,6 +362,9 @@ signals:
     void jobFinished();
     void clipboardChanged();
     void failed(const QString &message);
+    // Trashing these was asked for, but they're in a cloud folder: they can
+    // only be deleted there, which the window asks about first.
+    void cloudDeleteAsked(const QStringList &paths);
     // Work was asked for, and nothing's in its way: what was said about
     // the work before it has been read. Not said for what work goes on to
     // by itself (an extraction placing what it unpacked), whose problems

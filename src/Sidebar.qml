@@ -425,7 +425,7 @@ Rectangle {
                 readonly property string kind: row.mark && row.mark.icon ? ""
                      : row.fileKind ? row.fileKind
                      : ({folder: "folder", documents: "document", pictures: "image", music: "audio",
-                         videos: "video", downloads: "spreadsheet", drive: "disc", cloud: "document"})[row.glyph] || ""
+                         videos: "video", downloads: "spreadsheet", drive: "disc", cloud: "document", apps: "package"})[row.glyph] || ""
                 readonly property color ink: {
                     theme.background // Re-read with the theme.
                     // An unmounted drive, or anything else dimmed, stays quiet.

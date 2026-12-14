@@ -33,6 +33,33 @@ static int lastWindowClosed()
     return QCoreApplication::exec();
 }
 
+// Finder's way with Applications and iCloud Drive, in a home of its own.
+struct FinderViews {
+    bool views = FolderModel::s_finderViews;
+    QString apps = FolderModel::s_applications, system = FolderModel::s_systemApplications,
+            mobile = FolderModel::s_mobileDocuments;
+    explicit FinderViews(const QTemporaryDir &home) {
+        FolderModel::s_finderViews = true;
+        FolderModel::s_applications = home.filePath("Mac/Applications");
+        FolderModel::s_systemApplications = home.filePath("Mac/System/Applications");
+        FolderModel::s_mobileDocuments = home.filePath("Library/Mobile Documents");
+    }
+    ~FinderViews() {
+        FolderModel::s_finderViews = views;
+        FolderModel::s_applications = apps;
+        FolderModel::s_systemApplications = system;
+        FolderModel::s_mobileDocuments = mobile;
+    }
+};
+
+static QStringList entryNames(const QVector<FolderModel::Entry> &entries) {
+    QStringList list;
+    for (const auto &e : entries)
+        list << e.name;
+    return list;
+}
+
+
 class FileOpsTests : public FolioTestBase {
     Q_OBJECT
 
@@ -5200,6 +5227,96 @@ private slots:
         backend.back();
         QCOMPARE(backend.path(), home.filePath("Pictures/Trip"));
         QVERIFY(backend.canForward());
+    }
+
+    void applicationsHoldAppleAppsLikeFinder()
+    {
+        QTemporaryDir home;
+        const FinderViews views(home);
+        QDir root(home.path());
+        for (const char *dir : {"Mac/Applications/Chrome.app", "Mac/Applications/Safari.app", "Mac/Applications/Utilities/Tool.app",
+                                "Mac/System/Applications/Mail.app", "Mac/System/Applications/Safari.app",
+                                "Mac/System/Applications/Utilities/Terminal.app"})
+            root.mkpath(dir);
+        QCOMPARE(entryNames(FolderModel::list(home.filePath("Mac/Applications"), false, "name", nullptr)),
+                 QStringList({"Chrome.app", "Mail.app", "Safari.app", "Utilities"}));
+        // Safari is the one in Applications, and Mail is Apple's own.
+        for (const auto &e : FolderModel::list(home.filePath("Mac/Applications"), false, "name", nullptr)) {
+            if (e.name == "Safari.app")
+                QCOMPARE(e.path, home.filePath("Mac/Applications/Safari.app"));
+            if (e.name == "Mail.app") {
+                QCOMPARE(e.path, home.filePath("Mac/System/Applications/Mail.app"));
+                QVERIFY(e.isDir);
+            }
+        }
+        QCOMPARE(entryNames(FolderModel::list(home.filePath("Mac/Applications/Utilities"), false, "name", nullptr)),
+                 QStringList({"Terminal.app", "Tool.app"}));
+        // Other folders are only themselves.
+        QCOMPARE(entryNames(FolderModel::list(home.filePath("Mac/System"), false, "name", nullptr)), QStringList({"Applications"}));
+
+        // The sidebar has Applications as a place the system keeps.
+        const Places places(home.path());
+        bool found = false;
+        for (const auto &v : places.places()) {
+            const QVariantMap place = v.toMap();
+            if (place.value("path").toString() != home.filePath("Mac/Applications"))
+                continue;
+#ifdef __APPLE__
+            QCOMPARE(place.value("name").toString(), QString("Applications"));
+            QCOMPARE(place.value("icon").toString(), QString("apps"));
+            QVERIFY(place.value("fixed").toBool());
+            found = true;
+#endif
+        }
+#ifdef __APPLE__
+        QVERIFY(found);
+#else
+        Q_UNUSED(found);
+#endif
+    }
+
+    void iCloudDriveReadsLikeFinder()
+    {
+        QTemporaryDir home;
+        const FinderViews views(home);
+        QDir root(home.path());
+        for (const char *dir : {"Library/Mobile Documents/com~apple~CloudDocs/Taxes",
+                                "Library/Mobile Documents/com~apple~Pages/Documents/Letters",
+                                "Library/Mobile Documents/iCloud~md~obsidian/Documents",
+                                "Library/Mobile Documents/com~apple~Settings"})
+            root.mkpath(dir);
+        const QString cloud = FolderModel::iCloudDrive();
+        const QString pages = home.filePath("Library/Mobile Documents/com~apple~Pages/Documents");
+
+        // Each app's iCloud folder is in iCloud Drive by the app's name; an
+        // app without a Documents folder has nothing to show.
+        QCOMPARE(entryNames(FolderModel::list(cloud, false, "name", nullptr)), QStringList({"Obsidian", "Pages", "Taxes"}));
+        QCOMPARE(FolderModel::appCloudName(pages), QString("Pages"));
+        QCOMPARE(FolderModel::appCloudName(cloud + "/Taxes"), QString());
+
+        Backend backend(home.path());
+        backend.navigate(cloud + "/Taxes");
+        auto crumbNames = [&] {
+            QStringList list;
+            for (const auto &c : backend.crumbs())
+                list << c.toMap().value("name").toString();
+            return list;
+        };
+        QCOMPARE(crumbNames(), QStringList({"iCloud Drive", "Taxes"}));
+        QCOMPARE(backend.crumbs().first().toMap().value("path").toString(), cloud);
+        backend.navigate(cloud);
+        QCOMPARE(backend.title(), QString("iCloud Drive"));
+
+        backend.navigate(pages + "/Letters");
+        QCOMPARE(crumbNames(), QStringList({"iCloud Drive", "Pages", "Letters"}));
+        QCOMPARE(backend.crumbs().at(1).toMap().value("path").toString(), pages);
+        backend.goUp();
+        QCOMPARE(backend.path(), pages);
+        QCOMPARE(backend.title(), QString("Pages"));
+        // Above an app's folder is iCloud Drive, with the app selected.
+        backend.goUp();
+        QCOMPARE(backend.path(), cloud);
+        QCOMPARE(backend.takeSelection(), QString("Pages"));
     }
 
     void backendStaysPutWhenTheHistoryIsGone()

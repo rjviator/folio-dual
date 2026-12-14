@@ -214,6 +214,12 @@ void Places::refreshPlaces() {
     }
 
 #ifdef __APPLE__
+    // Applications as Finder shows it, Apple's own apps with the rest; a
+    // place the system keeps. Tests with a home of their own get it only
+    // when they make one there.
+    const QString apps = FolderModel::s_applications;
+    if ((m_realHome || apps.startsWith(m_home + "/")) && QFileInfo(apps).isDir())
+        places << QVariantMap{{"name", tr("Applications")}, {"path", apps}, {"icon", "apps"}, {"fixed", true}};
     // iCloud Drive, which the Mac keeps out of sight in Library: last in Home,
     // and a place the system keeps, so it's neither renamed nor trashed here.
     const QString iCloud = m_home + "/Library/Mobile Documents/com~apple~CloudDocs";

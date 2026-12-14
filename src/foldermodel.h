@@ -182,6 +182,22 @@ public:
                                                                     bool foldersFirst = false);
     // The Recents view: a path that isn't a folder, listing recently used files.
     static QString recentPath() { return QStringLiteral("recent:"); }
+
+    // Folders the Mac's Finder shows as one: Applications holds Apple's own
+    // apps too, and iCloud Drive holds each app's iCloud folder by the app's
+    // name. On by default on the Mac; tests turn it on and point the folders
+    // into a temporary one.
+    static bool s_finderViews;
+    static QString s_applications;
+    static QString s_systemApplications;
+    static QString s_mobileDocuments; // Empty: Library/Mobile Documents in home.
+    static QString mobileDocuments();
+    static QString iCloudDrive();
+    // The name Finder gives an app's iCloud folder, whose Documents folder
+    // this is; empty for any other path.
+    static QString appCloudName(const QString &documents);
+    // What Finder adds to a folder's own items, leaving out names it has.
+    static QVector<Entry> finderExtras(const QString &path, bool showHidden, const QSet<QString> &taken);
     static QString recentFile();
     // Record a file Folio successfully opened, in the app-owned Recents list.
     static bool recordRecent(const QString &path);

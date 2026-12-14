@@ -89,7 +89,7 @@ public:
     QString notice() const { return m_notice; }
     // Mounting, or else the latest plugin action still running.
     QString busy() const { return m_busy.isEmpty() && !m_runs.isEmpty() ? m_runs.last().second : m_busy; }
-    bool previewing() const { return m_preview.state() != QProcess::NotRunning; }
+    bool previewing() const { return m_looking || m_preview.state() != QProcess::NotRunning; }
 
     Q_INVOKABLE void navigate(const QString &path, bool selectFirst = true);
     // A pane taken up again as a new tab starts as a new one would: at
@@ -261,6 +261,9 @@ private:
     QProcess m_preview;
     // Set while Folio closes the preview itself, which isn't a crash.
     bool m_closingPreview = false;
+    // On a Mac the preview is Apple's Quick Look panel, open for this window.
+    bool m_looking = false;
+    void quickLookArrow(int across, int down);
     QString m_previewed;
     QVariantMap m_details;
     QCache<QString, QVariantMap> m_detailsCache{64};

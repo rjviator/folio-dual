@@ -24,6 +24,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#ifdef __APPLE__
+#include <functional>
+// quicklook_mac.mm
+bool folioMacQuickLookOpen();
+void folioMacQuickLook(const QString &path, std::function<void(int, int)> arrow, std::function<void()> closed);
+void folioMacQuickLookShow(const QString &path);
+void folioMacQuickLookClose();
+#endif
+
 namespace {
 QList<Backend *> &liveBackends() {
     static QList<Backend *> list;
@@ -330,7 +339,7 @@ void Backend::chooseSort(const QString &sort) {
 
 void Backend::syncFoldersFirst(bool foldersFirst, Backend *skip) {
     for (Backend *b : liveBackends()) {
-        const bool notifyPreview = b->previewing() && b->m_folder.foldersFirst() != foldersFirst;
+        const bool notifyPreview = b->m_preview.state() != QProcess::NotRunning && b->m_folder.foldersFirst() != foldersFirst;
         if (b != skip)
             b->m_folder.setFoldersFirst(foldersFirst);
         if (notifyPreview)
@@ -405,7 +414,7 @@ bool Backend::go(const QString &path, bool record, Arrival arrival, const QStrin
         }
     });
     const bool ff = foldersFirstDefault();
-    const bool previewChanged = previewing() && m_folder.foldersFirst() != ff;
+    const bool previewChanged = m_preview.state() != QProcess::NotRunning && m_folder.foldersFirst() != ff;
     m_folder.setPath(clean, sortFor(clean), ff);
     if (previewChanged)
         m_preview.write(ff ? "folders-first 1\n" : "folders-first 0\n");
@@ -944,8 +953,12 @@ Backend::~Backend() {
     ++*m_describing;
     if (s_working == this)
         s_working = nullptr;
+#ifdef __APPLE__
+    if (m_looking)
+        folioMacQuickLookClose();
+#endif
     // The preview follows this window; it closes with it.
-    if (previewing()) {
+    if (m_preview.state() != QProcess::NotRunning) {
         m_preview.terminate();
         m_preview.waitForFinished(1000);
     }
@@ -1043,7 +1056,53 @@ void Backend::newWindow() {
     emit newWindowRequested(FolderModel::isView(path()) ? m_home : path());
 }
 
+void Backend::quickLookArrow(int across, int down) {
+    // ↑ and ↓ are the view's to take, a row at a time; ← and → go to the
+    // item before or after the one shown.
+    if (down) {
+        emit stepRequested(down);
+        return;
+    }
+    const int row = m_folder.indexOfPath(m_previewed) + across;
+    if (row < 0 || row >= m_folder.rowCount())
+        return;
+    const QString next = m_folder.get(row).value("path").toString();
+    if (!next.isEmpty())
+        emit selectPathRequested(next);
+}
+
 void Backend::togglePreview(const QString &path) {
+#ifdef __APPLE__
+    // Apple's own Quick Look panel, as Finder's space bar opens. Only with
+    // a real screen: the tests keep to Folio's own preview.
+    if (QGuiApplication::platformName() == QLatin1String("cocoa")) {
+        // Closed some way that went unheard: it's opened again, not "closed".
+        const bool open = m_looking && folioMacQuickLookOpen();
+        if (m_looking) {
+            m_looking = false;
+            folioMacQuickLookClose();
+            emit previewingChanged();
+        }
+        if (open || path.isEmpty())
+            return;
+        m_previewed = path;
+        m_looking = true;
+        const QPointer<Backend> self(this);
+        folioMacQuickLook(path,
+                          [self](int across, int down) {
+                              if (self)
+                                  self->quickLookArrow(across, down);
+                          },
+                          [self] {
+                              if (self && self->m_looking) {
+                                  self->m_looking = false;
+                                  emit self->previewingChanged();
+                              }
+                          });
+        emit previewingChanged();
+        return;
+    }
+#endif
     if (previewing()) {
         m_closingPreview = true;
         m_preview.terminate();
@@ -1067,6 +1126,12 @@ void Backend::followSelection(const QString &path) {
     if (!previewing() || path.isEmpty() || path == m_previewed)
         return;
     m_previewed = path;
+#ifdef __APPLE__
+    if (m_looking) {
+        folioMacQuickLookShow(path);
+        return;
+    }
+#endif
     m_preview.write(path.toUtf8() + '\n');
 }
 

@@ -1,5 +1,12 @@
 // folio — Omarchy's file manager: airy, keyboard-first, and following the theme.
 
+#include <functional>
+#ifdef __APPLE__
+#include <QString>
+// dock_mac.mm
+bool folioMacDockMenu(const QString &title, std::function<void()> newWindow);
+#endif
+
 #include <QWindow>
 #include <QQuickWindow>
 #include <QSettings>
@@ -406,6 +413,10 @@ int main(int argc, char *argv[]) {
     }
 
     Windows *windows = ensureSession();
+#ifdef __APPLE__
+    // New Window in the Dock's menu: one at home, on the desktop in use.
+    folioMacDockMenu(QObject::tr("New Window"), [windows] { windows->open(QDir::homePath()); });
+#endif
     // D-Bus activation already has a FileManager1 request waiting; let that
     // request open the first window instead of opening Home before it arrives.
     if (fileManagerService) {

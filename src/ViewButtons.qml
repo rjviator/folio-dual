@@ -82,7 +82,7 @@ Row {
             id: settingsMenu
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
             FolioMenuItem {
-                text: qsTr("Icons in colour")
+                text: qsTr("Icons in color")
                 checked: theme.colorIcons
                 onTriggered: theme.colorIcons = !theme.colorIcons
             }

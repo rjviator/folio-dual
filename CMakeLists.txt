@@ -60,7 +60,7 @@ endif()
 target_compile_options(folio_core PUBLIC -Wall -Wextra)
 if(APPLE)
   target_link_libraries(folio_core PUBLIC "-framework Foundation" "-framework AppKit"
-    "-framework QuickLookThumbnailing" "-framework UniformTypeIdentifiers")
+    "-framework QuickLookThumbnailing" "-framework UniformTypeIdentifiers" "-framework Quartz")
 endif()
 
 # Precompile Folio's QML and JS with qmlcachegen so cold start loads compiled

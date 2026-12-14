@@ -41,7 +41,7 @@ Rectangle {
                 }
                 FolioText {
                     Layout.maximumWidth: Math.round(parent.width * 0.5)
-                    text: band.hasItem ? band.item.name : qsTr("Preview")
+                    text: band.hasItem ? Format.shown(band.item.name, band.item.kind) : qsTr("Preview")
                     color: theme.brightForeground
                     size: 13
                     font.weight: Font.DemiBold

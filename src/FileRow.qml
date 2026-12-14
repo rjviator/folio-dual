@@ -184,7 +184,7 @@ Item {
             Layout.fillWidth: true
             Layout.minimumWidth: 120
             horizontalAlignment: Text.AlignLeft
-            text: row.name
+            text: Format.shown(row.name, row.kind)
             color: row.cut ? theme.secondaryForeground : row.current ? theme.accent : theme.foreground
             font.weight: row.current ? Font.DemiBold : Font.Normal
             elide: Text.ElideMiddle

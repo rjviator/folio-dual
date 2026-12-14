@@ -1,6 +1,7 @@
 #include "userdirs.h"
 #include "officerender.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -10,6 +11,15 @@
 #include <QSet>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#ifdef __APPLE__
+#include <QImage>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QThreadPool>
+// finder_mac.mm
+QImage folioMacThumbnail(const QString &path, int pixels);
+#endif
 #include <QTimer>
 #include <QUrl>
 #include <algorithm>
@@ -84,7 +94,12 @@ void OfficeRender::trim(qint64 limit, const QString &keep) {
 // LibreOffice itself rather than the script that starts it, where it's found
 // beside it: the script leaves soffice.bin running as a grandchild.
 static QString converter() {
-    const QString soffice = QStandardPaths::findExecutable("soffice");
+    QString soffice = QStandardPaths::findExecutable("soffice");
+#ifdef __APPLE__
+    // On a Mac it's inside its app, which is on no PATH.
+    if (soffice.isEmpty())
+        soffice = QStandardPaths::findExecutable("soffice", {"/Applications/LibreOffice.app/Contents/MacOS"});
+#endif
     if (soffice.isEmpty())
         return {};
     const QString binary = QFileInfo(QFileInfo(soffice).canonicalFilePath()).absolutePath() + "/soffice.bin";
@@ -115,6 +130,48 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
     m_path = path;
 
     const QString soffice = converter();
+#ifdef __APPLE__
+    // Without LibreOffice, a Mac still has Quick Look: its picture of the
+    // document's first page, kept as a PDF of one page.
+    if (soffice.isEmpty()) {
+        const QString folio = QFileInfo(cacheDir()).absolutePath();
+        QDir().mkpath(cacheDir());
+        QFile::setPermissions(folio, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QFile::setPermissions(cacheDir(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QString target = cachePath(path);
+        const QPointer<OfficeRender> self(this);
+        QThreadPool::globalInstance()->start([self, path, target] {
+            const QImage page = folioMacThumbnail(path, 2400);
+            bool made = false;
+            if (!page.isNull()) {
+                const QString part = target + ".part";
+                {
+                    QPdfWriter writer(part);
+                    writer.setResolution(144);
+                    writer.setPageSize(QPageSize(QSizeF(page.width() / 2.0, page.height() / 2.0), QPageSize::Point));
+                    writer.setPageMargins(QMarginsF());
+                    QPainter painter(&writer);
+                    painter.fillRect(QRect(QPoint(0, 0), page.size()), Qt::white);
+                    painter.drawImage(QPoint(0, 0), page);
+                }
+                QFile::remove(target);
+                made = QFileInfo(part).size() > 0 && QFile::rename(part, target);
+                if (made)
+                    QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner);
+            }
+            QMetaObject::invokeMethod(qApp, [self, path, target, made] {
+                // Dropped for another document, or the preview closed, meanwhile.
+                if (!self || self->m_path != path)
+                    return;
+                self->m_path.clear();
+                if (made)
+                    trim(500ll * 1024 * 1024, target);
+                emit self->done(path, made ? target : QString(), made ? QString() : tr("Couldn't make a preview of this document."));
+            }, Qt::QueuedConnection);
+        });
+        return;
+    }
+#endif
     if (soffice.isEmpty()) {
         m_path.clear();
         emit done(path, {}, tr("Previewing documents needs LibreOffice."));

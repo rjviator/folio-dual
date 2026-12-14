@@ -17,7 +17,7 @@ ApplicationWindow {
     minimumWidth: 480
     minimumHeight: 360
     visible: true
-    title: previewer.item.name || qsTr("Files")
+    title: Format.shown(previewer.item.name, previewer.item.kind) || qsTr("Files")
     color: theme.darkBackground
 
     Material.theme: theme.light ? Material.Light : Material.Dark
@@ -116,7 +116,7 @@ ApplicationWindow {
                         FolioText {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignLeft
-                            text: win.item.name || ""
+                            text: Format.shown(win.item.name, win.item.kind)
                             color: theme.brightForeground
                             size: 15
                             font.weight: Font.DemiBold

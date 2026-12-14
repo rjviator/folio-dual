@@ -6,6 +6,7 @@
 #ifdef __APPLE__
 // finder_mac.mm
 QImage folioMacIcon(const QString &path, int pixels);
+QImage folioMacThumbnail(const QString &path, int pixels);
 #endif
 
 #include <QBuffer>
@@ -530,6 +531,16 @@ QImage Thumbnails::generate(const QString &path, const QString &mime, int pixels
         attempted = true;
         return runThumbnailer(command, path, pixels, stop);
     }
+#ifdef __APPLE__
+    // The Mac has no thumbnailers to install: Quick Look pictures what it
+    // can (a PDF's or document's first page, a video's frame, a photo Qt
+    // can't read) and says so when it can't. Not where thumbnailers have
+    // been named, as the tests name theirs.
+    if (m_thumbnailerDirs.isEmpty()) {
+        attempted = true;
+        return folioMacThumbnail(path, pixels);
+    }
+#endif
     // Without a PDF thumbnailer installed, Poppler's pdftoppm (there with
     // CUPS) draws the first page. Cache a found path (verifying it still
     // exists), never caching a miss so installing Poppler later works at once.

@@ -6,6 +6,7 @@
 #import <Quartz/Quartz.h>
 #include <objc/runtime.h>
 
+#include <QRectF>
 #include <QString>
 #include <functional>
 
@@ -156,5 +157,58 @@ void folioMacQuickLookClose() {
         s_arrow = nullptr;
         if ([QLPreviewPanel sharedPreviewPanelExists])
             [[QLPreviewPanel sharedPreviewPanel] orderOut:nil];
+    }
+}
+
+// A Quick Look view of its own in a window, for the preview pane: over the
+// window's content at the place given, in the window's own coordinates.
+void *folioMacLookCreate(quintptr window) {
+    @autoreleasepool {
+        NSView *content = (NSView *)window;
+        if (!content)
+            return nullptr;
+        QLPreviewView *view = [[QLPreviewView alloc] initWithFrame:NSZeroRect style:QLPreviewViewStyleNormal];
+        if (!view)
+            return nullptr;
+        view.autostarts = NO;
+        view.shouldCloseWithWindow = NO;
+        view.hidden = YES;
+        [content addSubview:view];
+        return view;
+    }
+}
+
+void folioMacLookSet(void *handle, const QString &path) {
+    @autoreleasepool {
+        QLPreviewView *view = (QLPreviewView *)handle;
+        view.previewItem = path.isEmpty() ? nil : [NSURL fileURLWithPath:path.toNSString()];
+    }
+}
+
+void folioMacLookPlace(void *handle, const QRectF &rect, bool visible) {
+    @autoreleasepool {
+        QLPreviewView *view = (QLPreviewView *)handle;
+        if (visible) {
+            // Qt's view counts from the top, as Qt does; another counts from the bottom.
+            NSView *content = view.superview;
+            CGFloat y = rect.y();
+            if (content && !content.isFlipped)
+                y = content.bounds.size.height - rect.y() - rect.height();
+            const NSRect frame = NSMakeRect(rect.x(), y, rect.width(), rect.height());
+            if (!NSEqualRects(view.frame, frame))
+                view.frame = frame;
+        }
+        if (view.hidden == visible)
+            view.hidden = !visible;
+    }
+}
+
+void folioMacLookDestroy(void *handle) {
+    @autoreleasepool {
+        QLPreviewView *view = (QLPreviewView *)handle;
+        view.previewItem = nil;
+        [view removeFromSuperview];
+        [view close];
+        [view release];
     }
 }

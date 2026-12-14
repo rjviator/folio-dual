@@ -12,6 +12,7 @@
 #include "places.h"
 #include "plugins.h"
 #include "previewer.h"
+#include "quicklookitem.h"
 
 class FileOps;
 
@@ -126,6 +127,11 @@ public:
     Q_INVOKABLE static QString typeName(const QString &mime) { return FolderModel::typeName(mime); }
     // Whether the details list an archive of this type's names.
     Q_INVOKABLE static bool listsArchive(const QString &mime) { return Previewer::listsArchive(mime); }
+    // On a Mac, a Word, Excel or PowerPoint file is shown in the preview
+    // pane by Apple's Quick Look itself, every sheet a tab.
+    Q_INVOKABLE static bool looksNatively(const QString &mime, const QString &extension) {
+        return QuickLookItem::available() && OfficeRender::handles(mime, extension);
+    }
     // Whether the details show a file's opening text lines.
     Q_INVOKABLE static bool readsAsText(const QString &kind, const QString &mime) {
         return Previewer::readsAsText(kind, mime);

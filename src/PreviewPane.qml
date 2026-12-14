@@ -245,6 +245,21 @@ Rectangle {
                 ImageSlot { id: slot1; slot: 1 }
             }
 
+            // On a Mac, a document or spreadsheet is shown by Apple's Quick
+            // Look itself, over its picture: every page, and a
+            // spreadsheet's sheets as tabs. Once the cursor rests, as for
+            // the sharp picture, so files only passed over start nothing.
+            Loader {
+                id: nativeLook
+                objectName: "nativeLook"
+                anchors.fill: parent
+                readonly property bool wanted: big.shown && !!backend.looksNatively
+                                               && backend.looksNatively(pane.type, pane.item.extension || "")
+                active: wanted
+                source: wanted ? "MacLook.qml" : ""
+                onLoaded: item.path = Qt.binding(() => nativeLook.wanted && big.rested === pane.item.path ? pane.item.path : "")
+            }
+
             // Text files show their opening lines instead of a picture, archives the names inside.
             Rectangle {
                 anchors.fill: parent

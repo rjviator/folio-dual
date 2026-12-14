@@ -383,6 +383,7 @@ FocusScope {
         // A pinned folder's pin, or a folder hidden from Home, follows it
         // through a rename, and through undoing and redoing one.
         function onRenamed(from, to) { places.renamed(from, to) }
+        function onMoved(from, to) { places.moved(from, to) }
         // A cloud folder keeps no trash here: deleting there is asked about.
         function onCloudDeleteAsked(paths) { pane.confirmCloudDelete(paths) }
         function onDone(folder, name) {

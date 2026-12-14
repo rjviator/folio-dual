@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
+#include <QMimeDatabase>
 #include <QSaveFile>
 #include <QUrl>
 #include <QFileInfo>
@@ -346,6 +347,8 @@ void Places::renamed(const QString &from, const QString &to) {
                 emit failed(tr("Couldn't save the pin to %1.").arg(bookmarksPath()));
         }
     }
+    if (!followPins(before, after))
+        emit failed(tr("Couldn't save the pin to %1.").arg(filePinsPath()));
     refreshPlaces();
     refreshPinned();
     emit changed();
@@ -452,6 +455,91 @@ void Places::refreshPinned() {
         m_bookmarkImportFailureReported = false;
     }
     m_pinned = parseBookmarks(bookmarks, m_home, m_hidden);
+    // Then the pinned files, each with its kind for its icon; one that's
+    // gone stays, dimmed, until it's unpinned.
+    static const QMimeDatabase types;
+    for (const QString &path : readFilePins()) {
+        const QFileInfo info(path);
+        if (info.isDir())
+            continue;
+        const QString kind = FolderModel::kindForMime(types.mimeTypeForFile(path, QMimeDatabase::MatchExtension).name(),
+                                                      info.suffix());
+        m_pinned << QVariantMap{{"name", info.fileName()}, {"path", path}, {"icon", "file"}, {"file", true},
+                                {"kind", kind}, {"missing", !info.exists()}};
+    }
+}
+
+QString Places::filePinsPath() const {
+    return configPath() + "/folio-dual/pinned-files.json";
+}
+
+QStringList Places::readFilePins(bool *ok) const {
+    if (ok)
+        *ok = true;
+    QFile file(filePinsPath());
+    if (!file.exists())
+        return {};
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (ok)
+            *ok = false;
+        return {};
+    }
+    QJsonParseError error;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &error);
+    if (error.error != QJsonParseError::NoError || !doc.isArray()) {
+        if (ok)
+            *ok = false;
+        return {};
+    }
+    QStringList paths;
+    for (const QJsonValue &value : doc.array())
+        if (const QString path = QDir::cleanPath(value.toString()); value.isString() && path.startsWith('/') && !paths.contains(path))
+            paths << path;
+    return paths;
+}
+
+bool Places::writeFilePins(const QStringList &paths) {
+    if (!QDir().mkpath(QFileInfo(filePinsPath()).absolutePath()))
+        return false;
+    QSaveFile file(filePinsPath());
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(QJsonDocument(QJsonArray::fromStringList(paths)).toJson());
+    return file.commit();
+}
+
+bool Places::followPins(const QString &before, const QString &after) {
+    if (before.isEmpty() || after.isEmpty() || before == after)
+        return true;
+    const QString beforePrefix = before.endsWith('/') ? before : before + '/';
+    const QString afterPrefix = after.endsWith('/') ? after : after + '/';
+    bool readable = false;
+    QStringList files = readFilePins(&readable);
+    if (!readable)
+        return true;
+    bool changedAny = false;
+    for (QString &path : files) {
+        if (path == before)
+            path = after;
+        else if (path.startsWith(beforePrefix))
+            path = afterPrefix + path.mid(beforePrefix.size());
+        else
+            continue;
+        changedAny = true;
+    }
+    return !changedAny || writeFilePins(files);
+}
+
+void Places::moved(const QString &from, const QString &to) {
+    const QString before = QDir::cleanPath(from), after = QDir::cleanPath(to);
+    const QString beforePrefix = before + '/';
+    // Nothing pinned there: nothing to read or write, however much moved.
+    if (!std::any_of(m_pinned.cbegin(), m_pinned.cend(), [&](const QVariant &pin) {
+            const QString path = pin.toMap().value("path").toString();
+            return path == before || path.startsWith(beforePrefix);
+        }))
+        return;
+    renamed(before, after);
 }
 
 bool Places::isPinned(const QString &path) const {
@@ -465,8 +553,19 @@ bool Places::isPinned(const QString &path) const {
 QString Places::pin(const QString &path) {
     const QString clean = QDir::cleanPath(path);
     const QFileInfo info(clean);
-    if (!info.isDir())
-        return tr("Only folders can be pinned.");
+    if (!info.isDir()) {
+        if (!info.exists())
+            return tr("Only what's there can be pinned.");
+        if (isPinned(clean))
+            return {};
+        bool readable = false;
+        QStringList files = readFilePins(&readable);
+        if (!readable || !writeFilePins(files << clean))
+            return tr("Couldn't save the pin to %1.").arg(filePinsPath());
+        refreshPinned();
+        emit changed();
+        return {};
+    }
     if (listedUnderHome(clean, m_home, m_hidden))
         return tr("%1 is already under Home.").arg(displayName(info.fileName()));
     if (isPinned(clean))
@@ -485,6 +584,16 @@ QString Places::pin(const QString &path) {
 
 void Places::unpin(const QString &path) {
     const QString clean = QDir::cleanPath(path);
+    bool filesReadable = false;
+    QStringList files = readFilePins(&filesReadable);
+    if (filesReadable && files.contains(clean)) {
+        files.removeAll(clean);
+        if (!writeFilePins(files))
+            emit failed(tr("Couldn't save the pin to %1.").arg(filePinsPath()));
+        refreshPinned();
+        emit changed();
+        return;
+    }
     bool readable = false;
     QList<FolioBookmark> bookmarks = readBookmarks(&readable);
     if (!readable) {
@@ -508,6 +617,22 @@ void Places::unpin(const QString &path) {
 bool Places::movePin(const QString &path, const QString &destination) {
     const QString fromPath = QDir::cleanPath(path);
     const QString toPath = QDir::cleanPath(destination);
+    // Pinned files keep their own order, after the folders.
+    bool filesReadable = false;
+    QStringList files = readFilePins(&filesReadable);
+    if (filesReadable && (files.contains(fromPath) || files.contains(toPath))) {
+        const qsizetype from = files.indexOf(fromPath), to = files.indexOf(toPath);
+        if (from < 0 || to < 0 || from == to)
+            return false;
+        files.move(from, to);
+        if (!writeFilePins(files)) {
+            emit failed(tr("Couldn't save the pin order to %1.").arg(filePinsPath()));
+            return false;
+        }
+        refreshPinned();
+        emit changed();
+        return true;
+    }
     auto isPin = [&](const QString &candidate) {
         return !candidate.isEmpty() && !listedUnderHome(candidate, m_home, m_hidden)
                && QFileInfo(candidate).isDir();

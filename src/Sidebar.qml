@@ -31,6 +31,20 @@ Rectangle {
             pane.startAt(path)
         target.navigate(path)
     }
+    // A pinned folder is gone to; a pinned file opens in its app.
+    function openPin(pin) {
+        if (!pin.file)
+            go(pin.path)
+        else if (pin.missing || !fileOps.exists(pin.path))
+            target.showMessage(qsTr("%1 isn't there anymore. Unpin it from its menu.").arg(pin.name))
+        else
+            target.open(pin.path)
+    }
+    // Its folder, with it selected.
+    function showPin(pin) {
+        cancelPending(target)
+        target.reveal(pin.path)
+    }
     function finish() {
         if (pane)
             pane.focusView()
@@ -117,6 +131,8 @@ Rectangle {
             return
         if (row.root !== undefined)
             sidebar.target.open(row.path)
+        else if (row.file)
+            openPin(row)
         else
             openDrive(row)
         finish()
@@ -212,6 +228,8 @@ Rectangle {
         function onDeleteRequested(path) { if (sidebar.pane) sidebar.pane.confirmDelete([path]) }
         function onTrashRequested(path) { sidebar.targetFileOps.trash([path]) }
         function onMovePinRequested(path, destination) { sidebar.movePin(path, destination) }
+        function onOpenRequested(place) { sidebar.openPin(place) }
+        function onShowRequested(place) { sidebar.showPin(place) }
     }
 
     property Item draggedPin: null
@@ -322,6 +340,8 @@ Rectangle {
     component PlaceRow: AbstractButton {
         id: row
         property string glyph
+        // A pinned file's kind, which gives its icon its color.
+        property string fileKind
         property bool active: false
         property bool dimmed: false
         // Position in `sidebar.rows`, so the keyboard highlight and scroll-into-view
@@ -403,6 +423,7 @@ Rectangle {
                 // With icons in color, a place takes the color of what it
                 // holds, as the file list's icons do; a plugin's own mark stays plain.
                 readonly property string kind: row.mark && row.mark.icon ? ""
+                     : row.fileKind ? row.fileKind
                      : ({folder: "folder", documents: "document", pictures: "image", music: "audio",
                          videos: "video", downloads: "spreadsheet", drive: "disc", cloud: "document"})[row.glyph] || ""
                 readonly property color ink: {
@@ -554,11 +575,15 @@ Rectangle {
                     required property var modelData
                     required property int index
                     rowIndex: sidebar.pinnedAt + index
-                    dropPath: modelData.path
+                    // A pinned file takes nothing dropped on it, and opens
+                    // in its app; one that's gone is dimmed.
+                    dropPath: modelData.file ? "" : modelData.path
                     text: modelData.name
-                    glyph: modelData.icon
-                    active: sidebar.activePath === modelData.path
-                    onClicked: sidebar.go(modelData.path)
+                    glyph: modelData.file ? Format.kindGlyph(modelData.kind) : modelData.icon
+                    fileKind: modelData.file ? modelData.kind : ""
+                    dimmed: !!modelData.missing
+                    active: !modelData.file && sidebar.activePath === modelData.path
+                    onClicked: sidebar.openPin(modelData)
                     dismissText: qsTr("Unpin")
                     onDismissed: places.unpin(pinRow.modelData.path)
 

@@ -410,6 +410,11 @@ void Backend::moveWorkingDirectory() {
         QDir::setCurrent(p);
 }
 
+void Backend::reveal(const QString &path) {
+    const QFileInfo item(QDir::cleanPath(path));
+    go(item.absolutePath(), true, Arrival::Picked, item.fileName());
+}
+
 void Backend::open(const QString &path) {
     if (path.startsWith("plugin:") && !FolderModel::isView(path)) {
         openItem(path);

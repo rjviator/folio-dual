@@ -359,6 +359,62 @@ private slots:
         QCOMPARE(changed.count(), 1);
     }
 
+    void placesPinFilesAfterTheFolders()
+    {
+        // A file is pinned in Folio Dual's own list, after the pinned
+        // folders, with its kind for its icon; Folio's bookmarks never hear of it.
+        QTemporaryDir home;
+        QDir(home.path()).mkpath("Work/reports");
+        QDir(home.path()).mkpath("Elsewhere");
+        write(home.filePath("Work/budget.xlsx"), "x");
+        write(home.filePath("Work/notes.pdf"), "x");
+        Places places(home.path());
+        QCOMPARE(places.pin(home.filePath("Work/budget.xlsx")), QString());
+        QCOMPARE(places.pin(home.filePath("Work/notes.pdf")), QString());
+        QCOMPARE(places.pin(home.filePath(".config")), QString());
+        QVERIFY(!places.pin(home.filePath("Work/gone.txt")).isEmpty());
+        auto paths = [&] {
+            QStringList list;
+            for (const QVariant &pin : places.pinned())
+                list << pin.toMap().value("path").toString();
+            return list;
+        };
+        QCOMPARE(paths(), QStringList({home.filePath(".config"), home.filePath("Work/budget.xlsx"), home.filePath("Work/notes.pdf")}));
+        const QVariantMap budget = places.pinned().at(1).toMap();
+        QVERIFY(budget.value("file").toBool());
+        QCOMPARE(budget.value("kind").toString(), QString("spreadsheet"));
+        QCOMPARE(budget.value("name").toString(), QString("budget.xlsx"));
+        QVERIFY(!budget.value("missing").toBool());
+        QVERIFY(places.isPinned(home.filePath("Work/notes.pdf")));
+        QFile bookmarks(home.filePath(".config/folio/bookmarks.json"));
+        QVERIFY(bookmarks.open(QIODevice::ReadOnly));
+        QVERIFY(!bookmarks.readAll().contains("budget"));
+
+        // Files move among themselves, never among the folders.
+        QVERIFY(places.movePin(home.filePath("Work/notes.pdf"), home.filePath("Work/budget.xlsx")));
+        QCOMPARE(paths().mid(1), QStringList({home.filePath("Work/notes.pdf"), home.filePath("Work/budget.xlsx")}));
+        QVERIFY(!places.movePin(home.filePath("Work/notes.pdf"), home.filePath(".config")));
+
+        // Renamed, or its folder moved, the pin follows.
+        QVERIFY(QFile::rename(home.filePath("Work/notes.pdf"), home.filePath("Work/minutes.pdf")));
+        places.renamed(home.filePath("Work/notes.pdf"), home.filePath("Work/minutes.pdf"));
+        QVERIFY(places.isPinned(home.filePath("Work/minutes.pdf")));
+        QVERIFY(QDir().rename(home.filePath("Work"), home.filePath("Elsewhere/Work")));
+        places.moved(home.filePath("Work"), home.filePath("Elsewhere/Work"));
+        QCOMPARE(paths().mid(1), QStringList({home.filePath("Elsewhere/Work/minutes.pdf"), home.filePath("Elsewhere/Work/budget.xlsx")}));
+
+        // Gone some other way, it stays, dimmed, until it's unpinned.
+        QVERIFY(QFile::remove(home.filePath("Elsewhere/Work/budget.xlsx")));
+        places.refresh();
+        QVERIFY(places.pinned().at(2).toMap().value("missing").toBool());
+        places.unpin(home.filePath("Elsewhere/Work/budget.xlsx"));
+        QCOMPARE(paths(), QStringList({home.filePath(".config"), home.filePath("Elsewhere/Work/minutes.pdf")}));
+        QVERIFY(QFile::exists(home.filePath("Elsewhere/Work/minutes.pdf")));
+        places.unpin(home.filePath("Elsewhere/Work/minutes.pdf"));
+        QVERIFY(!places.isPinned(home.filePath("Elsewhere/Work/minutes.pdf")));
+        QVERIFY(QFile::exists(home.filePath("Elsewhere/Work/minutes.pdf")));
+    }
+
     void placesPinFoldersAsFolioBookmarks()
     {
         QTemporaryDir home;

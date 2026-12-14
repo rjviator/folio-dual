@@ -2494,6 +2494,26 @@ private slots:
         QVERIFY(QDir(root).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden));
     }
 
+    void movingSaysWhereEachItemWent()
+    {
+        // A move, and undoing it, says where each item went, for pins to follow.
+        QTemporaryDir here, folder;
+        write(here.filePath("a.txt"), "a");
+        FileOps ops;
+        QSignalSpy moved(&ops, &FileOps::moved);
+        QSignalSpy done(&ops, &FileOps::done);
+        ops.moveTo({here.filePath("a.txt")}, QUrl::fromLocalFile(folder.path()));
+        QVERIFY(done.wait(3000));
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(moved.first().at(0).toString(), here.filePath("a.txt"));
+        QCOMPARE(moved.first().at(1).toString(), folder.filePath("a.txt"));
+        ops.undo();
+        QTRY_VERIFY(QFile::exists(here.filePath("a.txt")));
+        QTRY_COMPARE(moved.size(), 2);
+        QCOMPARE(moved.last().at(0).toString(), folder.filePath("a.txt"));
+        QCOMPARE(moved.last().at(1).toString(), here.filePath("a.txt"));
+    }
+
     void fileOpsDropMovesFromEveryDrive()
     {
         // Each dropped file is moved, from the folder's drive or another

@@ -4843,6 +4843,7 @@ private slots:
                 property QtObject fileOps: QtObject {
                     signal renamed(string from, string to)
                     signal cloudDeleteAsked(var paths)
+                    signal moved(string from, string to)
                     signal done(string folder, string name)
                     signal failed(string message)
                     signal asked()

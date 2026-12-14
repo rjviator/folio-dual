@@ -34,7 +34,17 @@ Item {
                        : win.viewer === "text" || win.viewer === "markdown" || win.viewer === "archive" ? textView
                        : win.viewer === "folder" ? folderView
                        : win.viewer === "office" ? officeView
+                       : win.viewer === "native" ? nativeView
                        : otherView
+    }
+
+    // Apple's own Quick Look view of the file, on a Mac.
+    Component {
+        id: nativeView
+        Loader {
+            source: "qrc:/FolioUI/MacLook.qml"
+            onLoaded: item.path = Qt.binding(() => win.viewer === "native" && previewer.item.path ? previewer.item.path : "")
+        }
     }
 
     // Media and PDFs come from optional Qt modules; if one is

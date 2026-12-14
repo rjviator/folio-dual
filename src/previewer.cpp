@@ -1,4 +1,5 @@
 #include "previewer.h"
+#include "quicklookitem.h"
 
 #include "fileops.h"
 #include <QDeadlineTimer>
@@ -503,6 +504,10 @@ void Previewer::setIndex(int index, bool report) {
         m_office->cancel();
     // An office file shows the PDF LibreOffice made of it: the one kept from
     // last time, or a new one, rendered in the background.
+    // On a Mac, Apple's Quick Look shows an office file itself: every page,
+    // and a spreadsheet's sheets as tabs.
+    if (m_viewer == "office" && QuickLookItem::available())
+        m_viewer = "native";
     if (m_viewer == "office") {
         const QString pdf = OfficeRender::cached(e.path);
         if (!pdf.isEmpty()) {

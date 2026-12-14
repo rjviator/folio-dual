@@ -172,8 +172,9 @@ FolioMenu {
         onTriggered: backend.togglePreview(fileMenu.target.path)
     }
     FolioMenuItem {
-        shown: fileMenu.forFolder
-        text: fileMenu.forFolder && places.isPinned(fileMenu.target.path) ? qsTr("Unpin") : qsTr("Pin")
+        // Folders and files alike; a file pinned opens from the sidebar.
+        shown: fileMenu.forItem && fileMenu.forFiles && !fileMenu.trashView
+        text: fileMenu.forItem && places.isPinned(fileMenu.target.path) ? qsTr("Unpin") : qsTr("Pin")
         keys: "Ctrl+P"
         onTriggered: fileMenu.pinRequested(fileMenu.target.path)
     }

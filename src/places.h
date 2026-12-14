@@ -64,6 +64,9 @@ public:
     // hidden from Home, follows it to its new name. Saving either failing says
     // so (failed).
     Q_INVOKABLE void renamed(const QString &from, const QString &to);
+    // An item moved by Folio from `from` to `to`: pins at it, or under it,
+    // follow it there.
+    Q_INVOKABLE void moved(const QString &from, const QString &to);
 
     // Lets go of the drive at `path`: ejects it when it can be (so a stick
     // or card is safe to pull out), otherwise unmounts it. Off the UI
@@ -135,6 +138,13 @@ private:
     void mountsRead();
     void refreshPinned();
     QString bookmarksPath() const;
+    // Pinned files are Folio Dual's own, kept apart from the folders' pins
+    // (which Folio reads too), in a JSON array of paths.
+    QString filePinsPath() const;
+    QStringList readFilePins(bool *ok = nullptr) const;
+    bool writeFilePins(const QStringList &paths);
+    // The pins at `before`, or under it, now at `after`; false when saving failed.
+    bool followPins(const QString &before, const QString &after);
     QString legacyBookmarksPath() const;
     QString configPath() const;
     QString hiddenPath() const;

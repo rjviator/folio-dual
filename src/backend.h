@@ -96,6 +96,8 @@ public:
     // `folder`, with no way back, nothing selected and nothing searched for.
     Q_INVOKABLE void startOver(const QString &folder);
     Q_INVOKABLE void open(const QString &path);
+    // Goes to the folder `path` is in, with it selected.
+    Q_INVOKABLE void reveal(const QString &path);
     Q_INVOKABLE void goUp();
     Q_INVOKABLE void back();
     Q_INVOKABLE void forward();

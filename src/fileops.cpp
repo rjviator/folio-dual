@@ -2452,6 +2452,12 @@ static void keep(QList<FileOps::Change> &list, const FileOps::Change &change) {
 }
 
 void FileOps::remember(const Change &change) {
+    if (change.kind == Moving)
+        for (const Step &step : change.steps)
+            if (!step.trash && !step.folder && !step.other.isEmpty())
+                // Every window's sidebar hears it; the pins follow once.
+                for (FileOps *ops : s_everyone)
+                    emit ops->moved(step.other, step.path);
     keep(s_undo, change);
     s_redo.clear();
     tellEveryone();
@@ -2722,6 +2728,10 @@ void FileOps::step(bool undoing) {
                 for (const Step &step : result.steps.mid(result.left))
                     if (!step.trash && !step.folder)
                         emit renamed(step.other, step.path);
+            if (change.kind == Moving)
+                for (const Step &step : result.steps.mid(result.left))
+                    if (!step.trash && !step.folder && !step.other.isEmpty())
+                        emit moved(step.other, step.path);
             // What's back in a folder is selected there, as after a paste.
             for (const Step &step : result.steps.mid(result.left))
                 if (!step.folder && (!step.trash || step.other.isEmpty())) {

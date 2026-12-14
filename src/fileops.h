@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFileInfo>
 #include <QDateTime>
 #include <QEventLoopLocker>
 #include <QObject>
@@ -159,6 +160,7 @@ public:
     Q_INVOKABLE void setExecutable(const QStringList &paths, bool on);
 
     Q_INVOKABLE void trash(const QStringList &paths);
+    Q_INVOKABLE static bool exists(const QString &path) { return QFileInfo::exists(path); }
 
     // The trash, per the freedesktop Trash spec: each item in Trash/files
     // has a note in Trash/info saying where it came from.
@@ -392,6 +394,9 @@ signals:
     // An item renamed from `from` to `to`, by Rename or by undoing or
     // redoing one, for the sidebar's pins and hidden folders to follow.
     void renamed(const QString &from, const QString &to);
+    // An item moved from `from` to `to`, by a move or by undoing or redoing
+    // one, for pins to follow.
+    void moved(const QString &from, const QString &to);
 
 private:
     void setBusy(const QString &busy);

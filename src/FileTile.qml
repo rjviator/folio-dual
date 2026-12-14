@@ -52,7 +52,7 @@ Item {
                                      : kind === "audio" || kind === "font" ? theme.magenta
                                      : kind === "video" || kind === "presentation" ? theme.orange
                                      : kind === "archive" || kind === "package" ? theme.yellow
-                                     : kind === "spreadsheet" || kind === "executable" ? theme.green
+                                     : kind === "spreadsheet" || kind === "executable" || kind === "app" ? theme.green
                                      : theme.secondaryForeground
 
     readonly property bool textPage: backend.readsAsText(kind, mime)
@@ -62,7 +62,7 @@ Item {
     readonly property bool symbolStandIn: !textPage && (kind === "archive" || kind === "spreadsheet"
                                        || kind === "presentation" || kind === "font"
                                        || kind === "database" || kind === "package"
-                                       || kind === "executable")
+                                       || kind === "executable" || kind === "app")
 
     // The art is drawn at 128×92 and scaled, so a zoom keeps its shapes;
     // the box around it takes the scaled size for the layout.

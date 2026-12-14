@@ -188,6 +188,9 @@ public:
     // name. On by default on the Mac; tests turn it on and point the folders
     // into a temporary one.
     static bool s_finderViews;
+    // A Mac app, which is a folder on disk, as the one item Finder shows.
+    static QString appMime() { return QStringLiteral("application/x-apple-app"); }
+    static void makeApp(Entry &e);
     static QString s_applications;
     static QString s_systemApplications;
     static QString s_mobileDocuments; // Empty: Library/Mobile Documents in home.

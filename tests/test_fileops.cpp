@@ -5246,11 +5246,26 @@ private slots:
                 QCOMPARE(e.path, home.filePath("Mac/Applications/Safari.app"));
             if (e.name == "Mail.app") {
                 QCOMPARE(e.path, home.filePath("Mac/System/Applications/Mail.app"));
+#ifdef __APPLE__
+                // An app is one item to open, as in Finder, not a folder.
+                QVERIFY(!e.isDir);
+                QCOMPARE(e.kind, QString("app"));
+                QCOMPARE(e.mime, FolderModel::appMime());
+#else
                 QVERIFY(e.isDir);
+#endif
             }
         }
         QCOMPARE(entryNames(FolderModel::list(home.filePath("Mac/Applications/Utilities"), false, "name", nullptr)),
                  QStringList({"Terminal.app", "Tool.app"}));
+#ifdef __APPLE__
+        // An app's picture is its own icon, as Finder draws it.
+        QTemporaryDir cache;
+        const QImage icon = Thumbnails(cache.path()).load("/System/Applications/Calculator.app", FolderModel::appMime(), 64);
+        QVERIFY(!icon.isNull());
+        QCOMPARE(icon.width(), icon.height());
+        QVERIFY(qAlpha(icon.pixel(icon.width() / 2, icon.height() / 2)) > 0);
+#endif
         // Other folders are only themselves.
         QCOMPARE(entryNames(FolderModel::list(home.filePath("Mac/System"), false, "name", nullptr)), QStringList({"Applications"}));
 

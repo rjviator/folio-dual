@@ -65,6 +65,8 @@ static GDesktopAppInfo *g_desktop_app_info_new(const char *id) {
 #ifdef __APPLE__
 // trash_mac.mm
 QString folioMacTrash(const QString &path, QString *error);
+// finder_mac.mm
+bool folioMacOpenApp(const QString &path);
 #endif
 #include <gio/gio.h>
 #define signals Q_SIGNALS
@@ -2961,6 +2963,14 @@ QString FileOps::defaultAppFor(const QString &path) {
 QString FileOps::openInDefaultApp(const QString &path) {
     if (const QString problem = linkProblem(path); !problem.isEmpty())
         return problem;
+#ifdef __APPLE__
+    if (path.endsWith(QLatin1String(".app"), Qt::CaseInsensitive) && QFileInfo(path).isDir()) {
+        if (!folioMacOpenApp(path))
+            return tr("%1 couldn't be started.").arg(QFileInfo(path).completeBaseName());
+        FolderModel::recordRecentAsync(path);
+        return {};
+    }
+#endif
     // xdg-open asks only for the file's exact type, so a type with no
     // default of its own (Ruby, C++, shell scripts) opened nothing at all.
     const QString id = defaultAppFor(path);

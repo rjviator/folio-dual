@@ -75,6 +75,8 @@ Item {
         case "executable": return box(3, 4, 18, 16, r) + "M7 10l3 2.5L7 15M12 15h5"
         case "recent": return circle(12, 12, 9) + "M12 7v5l3 2"
         case "trash": return "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
+        // A cloud: iCloud Drive.
+        case "cloud": return "M7 18h10.5a3.5 3.5 0 0 0 .4-6.98A5.5 5.5 0 0 0 7.3 9.6 4.2 4.2 0 0 0 7 18z"
         case "drive": return box(3, 6, 18, 12, r) + "M7 14h2"
         case "eject": return "M12 5l7 8H5zM5 18h14"
         case "mount": return "M12 14l7-8H5zM5 18h14"

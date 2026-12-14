@@ -404,7 +404,7 @@ Rectangle {
                 // holds, as the file list's icons do; a plugin's own mark stays plain.
                 readonly property string kind: row.mark && row.mark.icon ? ""
                      : ({folder: "folder", documents: "document", pictures: "image", music: "audio",
-                         videos: "video", downloads: "spreadsheet", drive: "disc"})[row.glyph] || ""
+                         videos: "video", downloads: "spreadsheet", drive: "disc", cloud: "document"})[row.glyph] || ""
                 readonly property color ink: {
                     theme.background // Re-read with the theme.
                     // An unmounted drive, or anything else dimmed, stays quiet.

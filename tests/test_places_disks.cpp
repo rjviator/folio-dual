@@ -177,6 +177,25 @@ private slots:
         QVERIFY(QString::fromUtf8(g_mount_operation_get_domain(operation)).isEmpty());
     }
 
+#ifdef __APPLE__
+    void placesListICloudDriveLastAndKeepIt()
+    {
+        // iCloud Drive, out of sight in Library, comes last in Home, as a
+        // place the system keeps.
+        QTemporaryDir home;
+        QDir(home.path()).mkpath("Work");
+        const Places without(home.path());
+        QCOMPARE(without.places().size(), 1);
+        QDir(home.path()).mkpath("Library/Mobile Documents/com~apple~CloudDocs");
+        const Places with(home.path());
+        const QVariantMap last = with.places().last().toMap();
+        QCOMPARE(last.value("name").toString(), QString("iCloud Drive"));
+        QCOMPARE(last.value("path").toString(), home.filePath("Library/Mobile Documents/com~apple~CloudDocs"));
+        QCOMPARE(last.value("icon").toString(), QString("cloud"));
+        QVERIFY(last.value("fixed").toBool());
+    }
+#endif
+
     void placesListEveryFolderInHome()
     {
         QTemporaryDir home;

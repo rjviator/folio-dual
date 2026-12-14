@@ -579,5 +579,6 @@
     "one": "%Ln item is in a cloud folder, which has no trash here. It will be deleted there and go to the cloud service's own recycle bin.",
     "other": "%Ln items are in a cloud folder, which has no trash here. They will be deleted there and go to the cloud service's own recycle bin."
   },
-  "Undo can't reverse this.": "Undo can't reverse this."
+  "Undo can't reverse this.": "Undo can't reverse this.",
+  "iCloud Drive": "iCloud Drive"
 }

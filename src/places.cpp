@@ -212,6 +212,13 @@ void Places::refreshPlaces() {
             icons.value(path, name == "omarchy" ? QStringLiteral(":/omarchy.svg") : QStringLiteral("folder")));
     }
 
+#ifdef __APPLE__
+    // iCloud Drive, which the Mac keeps out of sight in Library: last in Home,
+    // and a place the system keeps, so it's neither renamed nor trashed here.
+    const QString iCloud = m_home + "/Library/Mobile Documents/com~apple~CloudDocs";
+    if (QFileInfo(iCloud).isDir())
+        places << QVariantMap{{"name", tr("iCloud Drive")}, {"path", iCloud}, {"icon", "cloud"}, {"fixed", true}};
+#endif
     m_places = places;
 
     // Views: lists that aren't a folder of their own. The sidebar names

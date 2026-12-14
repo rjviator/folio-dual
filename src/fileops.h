@@ -304,6 +304,11 @@ public:
     static std::function<bool(const QString &)> s_removable;
     // The home trash, where g_file_trash puts things: $XDG_DATA_HOME/Trash.
     static QString homeTrash();
+    // Where a trash folder keeps its items, and the notes of where each came from.
+    static QString trashFiles(const QString &trashDir);
+    static QString trashInfo(const QString &trashDir);
+    // The trash folder `path` is in; empty when it's in none.
+    static QString trashDirOf(const QString &path);
     // The trash folders: the home one, then each mounted drive's own.
     static QStringList trashDirs();
     // For an item directly in a trash's files folder: its note. Empty for

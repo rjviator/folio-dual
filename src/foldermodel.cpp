@@ -1,3 +1,5 @@
+#include "userdirs.h"
+#include "platform.h"
 #include "foldermodel.h"
 #include "fileops.h"
 
@@ -40,7 +42,7 @@
 #include <sys/stat.h>
 
 static QString desktopRecentFile() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+    return UserDirs::data()
         + QStringLiteral("/recently-used.xbel");
 }
 
@@ -1013,7 +1015,7 @@ QVector<FolderModel::Entry> FolderModel::list(const QString &path, bool showHidd
 }
 
 bool FolderModel::isTrash(const QString &path) {
-    return path == QDir::cleanPath(FileOps::homeTrash() + "/files");
+    return path == QDir::cleanPath(FileOps::trashFiles(FileOps::homeTrash()));
 }
 
 QVector<FolderModel::Entry> FolderModel::listTrash(const QStringList &trashDirs, const QString &query, bool showHidden,
@@ -1028,8 +1030,8 @@ QVector<FolderModel::Entry> FolderModel::listTrash(const QStringList &trashDirs,
             return {};
         if (!query.isEmpty() && entries.size() >= limit)
             break;
-        entries += query.isEmpty() ? list(dir + "/files", showHidden, sort, nullptr, stop, locale, foldersFirst)
-                                   : search(dir + "/files", query, showHidden, sort, stop, limit - entries.size(), locale, filter, {}, foldersFirst);
+        entries += query.isEmpty() ? list(FileOps::trashFiles(dir), showHidden, sort, nullptr, stop, locale, foldersFirst)
+                                   : search(FileOps::trashFiles(dir), query, showHidden, sort, stop, limit - entries.size(), locale, filter, {}, foldersFirst);
     }
     sortEntries(entries, sort, locale, foldersFirst);
     return entries;
@@ -1615,7 +1617,7 @@ QVector<FolderModel::Entry> FolderModel::listItems(const QVariantList &items, co
 }
 
 QString FolderModel::recentFile() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+    return UserDirs::data()
         + QStringLiteral("/folio/recently-used.xbel");
 }
 
@@ -1996,8 +1998,8 @@ void FolderModel::reload() {
         pruneSelection();
         // Every drive's trash is watched while the trash is shown, as the home one is.
         for (const QString &dir : trashDirs.mid(1))
-            if (!m_watcher.directories().contains(dir + "/files"))
-                m_watcher.addPath(dir + "/files");
+            if (!m_watcher.directories().contains(FileOps::trashFiles(dir)))
+                m_watcher.addPath(FileOps::trashFiles(dir));
         setError(error);
         setLoading(false);
         emit loaded();

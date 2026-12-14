@@ -569,5 +569,12 @@
   "Move to": "Move to",
   "Move to…": "Move to…",
   "Move to a folder you pick": "Move to a folder you pick",
-  "These can't be moved there.": "These can't be moved there."
+  "These can't be moved there.": "These can't be moved there.",
+  "Delete from the cloud?": "Delete from the cloud?",
+  "%1 is in a cloud folder, which has no trash here. It will be deleted there and go to the cloud service's own recycle bin.": "%1 is in a cloud folder, which has no trash here. It will be deleted there and go to the cloud service's own recycle bin.",
+  "%Ln items are in a cloud folder, which has no trash here. They will be deleted there and go to the cloud service's own recycle bin.": {
+    "one": "%Ln item is in a cloud folder, which has no trash here. It will be deleted there and go to the cloud service's own recycle bin.",
+    "other": "%Ln items are in a cloud folder, which has no trash here. They will be deleted there and go to the cloud service's own recycle bin."
+  },
+  "Undo can't reverse this.": "Undo can't reverse this."
 }

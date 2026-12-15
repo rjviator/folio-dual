@@ -1,5 +1,6 @@
 #include "userdirs.h"
 #include "officerender.h"
+#include "officewarm.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -103,10 +104,16 @@ void OfficeRender::cancel() {
     if (m_process) {
         m_process->disconnect(this);
         QProcess *process = m_process;
-        connect(process, &QProcess::finished, process, &QObject::deleteLater);
-        stop(process);
+        if (m_handed) {
+            // The office kept running can't be told to stop.
+            OfficeWarm::instance()->abandon(process);
+        } else {
+            connect(process, &QProcess::finished, process, &QObject::deleteLater);
+            stop(process);
+        }
         m_process = nullptr;
     }
+    m_handed = false;
     m_path.clear();
 }
 
@@ -128,9 +135,6 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
     QFile::setPermissions(cacheDir(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
     // The file as it is now: saved again while it converts, the PDF is of the old one.
     const QString target = cachePath(path);
-    // Its own LibreOffice profile, so a LibreOffice the owner has open is neither waited on nor disturbed.
-    const QString profile = UserDirs::cache()
-                          + "/folio-dual/libreoffice";
     auto out = std::make_shared<QTemporaryDir>(cacheDir() + "/render-XXXXXX");
     if (!out->isValid()) {
         m_path.clear();
@@ -138,8 +142,107 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
         return;
     }
 
+    const Job job{path, mime, extension, attempt, target, out};
+    // The office the file manager keeps running takes it, if it's there:
+    // starting one is most of the wait.
+    if (OfficeWarm::instance()->ready())
+        hand(job);
+    else
+        convert(job, soffice);
+}
+
+// What was made, if anything, becomes the file's PDF.
+void OfficeRender::finish(QProcess *process, const Job &job, bool ok) {
+    if (process != m_process)
+        return;
+    m_process = nullptr;
+    m_handed = false;
+    m_path.clear();
+    process->deleteLater();
+    // Saved while it was converted: what was made may be of either
+    // version, so it's made again, a couple of times at most.
+    if (ok && cachePath(job.path) != job.target) {
+        if (job.attempt < 2) {
+            render(job.path, job.mime, job.extension, job.attempt + 1);
+            return;
+        }
+        ok = false;
+    }
+    QString pdf;
+    if (ok) {
+        const QFileInfoList made = QDir(job.out->path()).entryInfoList({"*.pdf"}, QDir::Files);
+        if (!made.isEmpty() && made.first().size() > 0) {
+            pdf = job.target;
+            QFile::remove(pdf);
+            if (QFile::rename(made.first().absoluteFilePath(), pdf))
+                QFile::setPermissions(pdf, QFile::ReadOwner | QFile::WriteOwner);
+            else
+                pdf.clear();
+        }
+    }
+    if (pdf.isEmpty()) {
+        emit done(job.path, {}, tr("Couldn't make a preview of this document."));
+        return;
+    }
+    trim(500ll * 1024 * 1024, pdf);
+    emit done(job.path, pdf, {});
+}
+
+// Handed to the office kept running. One it can't show is given up on; when
+// the office isn't there to ask after all, the document is converted the
+// slow way instead.
+void OfficeRender::hand(const Job &job) {
+    QProcess *process = OfficeWarm::instance()->convert(job.path, job.out->path() + "/preview.pdf",
+                                                        isSheet(job.mime, job.extension), this);
+    m_process = process;
+    m_handed = true;
+    const auto slowly = [this, process, job] {
+        if (process != m_process)
+            return;
+        m_process = nullptr;
+        m_handed = false;
+        process->deleteLater();
+        const QString soffice = converter();
+        if (soffice.isEmpty()) {
+            m_path.clear();
+            emit done(job.path, {}, tr("Couldn't make a preview of this document."));
+            return;
+        }
+        QFile::remove(job.out->path() + "/preview.pdf");
+        convert(job, soffice);
+    };
+    connect(process, &QProcess::finished, this, [this, process, job, slowly](int code, QProcess::ExitStatus status) {
+        // Given up on below: the office never got through it.
+        if (process->property("givenUp").toBool())
+            finish(process, job, false);
+        else if (status == QProcess::NormalExit && (code == 0 || code == OfficeWarm::Refused))
+            finish(process, job, code == 0);
+        else
+            slowly();
+    });
+    connect(process, &QProcess::errorOccurred, this, [slowly](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            slowly();
+    });
+    // A document LibreOffice can't get through is given up on, and the
+    // office with it: ending the hand-over starts it afresh.
+    QTimer::singleShot(90 * 1000, process, [process] {
+        process->setProperty("givenUp", true);
+        stop(process);
+    });
+    process->start();
+}
+
+// Converted by a LibreOffice started for this document alone.
+void OfficeRender::convert(const Job &job, const QString &soffice) {
+    const QString &path = job.path;
+    const std::shared_ptr<QTemporaryDir> &out = job.out;
+    // Its own LibreOffice profile, so a LibreOffice the owner has open is neither waited on nor disturbed.
+    const QString profile = UserDirs::cache()
+                          + "/folio-dual/libreoffice";
+
     // A spreadsheet goes one sheet to a page, each sheet named in the outline, so the viewer can offer them as tabs.
-    const QString filter = isSheet(mime, extension)
+    const QString filter = isSheet(job.mime, job.extension)
         ? QStringLiteral("pdf:calc_pdf_Export:{\"SinglePageSheets\":{\"type\":\"boolean\",\"value\":\"true\"},"
                          "\"ExportBookmarks\":{\"type\":\"boolean\",\"value\":\"true\"}}")
         : QStringLiteral("pdf");
@@ -172,42 +275,17 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
 #endif
     });
 
-    const auto finish = [this, process, out, path, mime, extension, target, attempt](bool ok) {
-        if (process != m_process)
-            return;
-        m_process = nullptr;
-        m_path.clear();
-        process->deleteLater();
-        // Saved while it was converted: what was made may be of either
-        // version, so it's made again, a couple of times at most.
-        if (ok && cachePath(path) != target) {
-            if (attempt < 2) {
-                render(path, mime, extension, attempt + 1);
-                return;
-            }
-            ok = false;
-        }
-        QString pdf;
-        if (ok) {
-            const QFileInfoList made = QDir(out->path()).entryInfoList({"*.pdf"}, QDir::Files);
-            if (!made.isEmpty() && made.first().size() > 0) {
-                pdf = target;
-                QFile::remove(pdf);
-                if (QFile::rename(made.first().absoluteFilePath(), pdf))
-                    QFile::setPermissions(pdf, QFile::ReadOwner | QFile::WriteOwner);
-                else
-                    pdf.clear();
-            }
-        }
-        if (pdf.isEmpty()) {
-            emit done(path, {}, tr("Couldn't make a preview of this document."));
+    const auto finish = [this, process, job](bool ok) { this->finish(process, job, ok); };
+    connect(process, &QProcess::finished, this, [this, process, job, finish](int code, QProcess::ExitStatus status) {
+        // A profile's first run sets it up and ends by asking to be started again, the document untouched.
+        if (process == m_process && status == QProcess::NormalExit && code == 81 && job.attempt < 2) {
+            m_process = nullptr;
+            process->deleteLater();
+            render(job.path, job.mime, job.extension, job.attempt + 1);
             return;
         }
-        trim(500ll * 1024 * 1024, pdf);
-        emit done(path, pdf, {});
-    };
-    connect(process, &QProcess::finished, this,
-            [finish](int code, QProcess::ExitStatus status) { finish(status == QProcess::NormalExit && code == 0); });
+        finish(status == QProcess::NormalExit && code == 0);
+    });
     connect(process, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
             finish(false);

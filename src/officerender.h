@@ -4,10 +4,14 @@
 #include <QPointer>
 #include <QProcess>
 #include <QString>
+#include <QTemporaryDir>
+#include <memory>
 
 // Word, Excel and PowerPoint files (and their OpenDocument cousins) have no
 // viewer of their own: LibreOffice renders them to a PDF in the background,
-// as Sushi does for Nautilus, and the PDF viewer shows that. The PDFs are
+// as Sushi does for Nautilus, and the PDF viewer shows that. The one the file
+// manager keeps running does it where there is one (see OfficeWarm), and
+// otherwise one started for the document. The PDFs are
 // kept in ~/.cache/folio-dual/office, named by the file's path, size and time,
 // so looking at a document again is instant.
 class OfficeRender : public QObject {
@@ -40,6 +44,19 @@ signals:
     void done(const QString &path, const QString &pdf, const QString &error);
 
 private:
+    // One file on its way to a PDF: `target` is where it's kept, `out` where it's made.
+    struct Job {
+        QString path, mime, extension;
+        int attempt;
+        QString target;
+        std::shared_ptr<QTemporaryDir> out;
+    };
+    void hand(const Job &job);
+    void convert(const Job &job, const QString &soffice);
+    void finish(QProcess *process, const Job &job, bool ok);
+
     QPointer<QProcess> m_process;
+    // Whether that is a hand-over to the office kept running.
+    bool m_handed = false;
     QString m_path;
 };

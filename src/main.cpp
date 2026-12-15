@@ -28,6 +28,7 @@
 #include "kineticscroll.h"
 #include "places.h"
 #include "plugins.h"
+#include "officewarm.h"
 #include "previewer.h"
 #include "theme.h"
 #include "thumbnails.h"
@@ -406,6 +407,9 @@ int main(int argc, char *argv[]) {
     }
 
     Windows *windows = ensureSession();
+    // Word, Excel and PowerPoint previews come from a LibreOffice kept
+    // running behind the file manager, so none waits for one to start.
+    OfficeWarm::instance()->keep();
     // D-Bus activation already has a FileManager1 request waiting; let that
     // request open the first window instead of opening Home before it arrives.
     if (fileManagerService) {

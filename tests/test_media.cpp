@@ -19,6 +19,7 @@
 #include <signal.h>
 #include <unistd.h>
 
+#include "officewarm.h"
 #include "previewer.h"
 
 class MediaTests : public FolioTestBase {
@@ -823,6 +824,238 @@ private slots:
         ::kill(child, SIGKILL);
         ::waitpid(child, nullptr, 0);
         QTRY_VERIFY(!alive(orphan + ".pid"));
+    }
+
+    // The file manager keeps one LibreOffice running and hands it each
+    // document, so none waits for an office to start; whatever goes wrong
+    // there, the document is still converted the slow way. A stand-in office
+    // and a stand-in for the Python bridge play both parts here.
+    void officeFilesAreHandedToTheOfficeKeptRunning()
+    {
+#ifndef __linux__
+        QSKIP("The office is kept running on Linux only.");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray oldPath = qgetenv("PATH");
+        const QByteArray oldCache = qgetenv("XDG_CACHE_HOME");
+        OfficeWarm *office = OfficeWarm::instance();
+        const int oldDocuments = OfficeWarm::s_maxDocuments, oldMegabytes = OfficeWarm::s_maxMegabytes,
+                  oldPatience = OfficeWarm::s_patience;
+        const QString bin = dir.filePath("bin");
+        const auto offices = [&] {
+            QFile f(bin + "/offices");
+            return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().split('\n') : QByteArrayList();
+        };
+        const auto running = [](const QByteArray &pid) {
+            QFile s("/proc/" + pid + "/stat");
+            const QByteArray stat = s.open(QIODevice::ReadOnly) ? s.readAll() : QByteArray();
+            return !stat.isEmpty() && !stat.contains(") Z ");
+        };
+        const auto restore = qScopeGuard([&] {
+            office->stop();
+            // No stand-in office outlives the test, however it ends.
+            for (const QByteArray &pid : offices())
+                if (pid.toInt() > 0 && running(pid))
+                    ::kill(pid.toInt(), SIGKILL);
+            OfficeWarm::s_maxDocuments = oldDocuments;
+            OfficeWarm::s_maxMegabytes = oldMegabytes;
+            OfficeWarm::s_patience = oldPatience;
+            qputenv("PATH", oldPath);
+            if (oldCache.isEmpty())
+                qunsetenv("XDG_CACHE_HOME");
+            else
+                qputenv("XDG_CACHE_HOME", oldCache);
+        });
+        qputenv("XDG_CACHE_HOME", dir.filePath("cache").toUtf8());
+        QVERIFY(QDir().mkpath(bin));
+        qputenv("PATH", bin.toUtf8() + ":" + oldPath);
+
+        // Started for one document, it converts it; started to listen, it stays.
+        write(bin + "/soffice", "#!/bin/sh\nexec \"${0%/*}/soffice.bin\" \"$@\"\n");
+        write(bin + "/soffice.bin", "#!/bin/sh\nhere=${0%/*}\ncase \" $* \" in *\" --convert-to \"*)\n"
+                                    "  [ -e \"$here/set-up\" ] || { touch \"$here/set-up\"; exit 81; }\n"
+                                    "  while [ $# -gt 1 ]; do [ \"$1\" = --outdir ] && out=$2; shift; done\n"
+                                    "  name=${1##*/}; printf '%%PDF-slow' > \"$out/${name%.*}.pdf\"; exit 0;;\nesac\n"
+                                    "echo $$ >> \"$here/offices\"\nexec sleep 300\n");
+        // python3 -I -c <bridge> <pipe> <wait> warm|convert <file> <pdf> <sheets>
+        write(bin + "/python3", "#!/bin/sh\nhere=${0%/*}\nshift 5\n[ \"$1\" = warm ] && exit 0\n"
+                                "echo \"${2##*/} $4\" >> \"$here/handed\"\n"
+                                "case \"$2\" in *.locked) exit 2;; *.gone) exit 3;; *.slow) exec sleep 300;; esac\n"
+                                "printf '%%PDF-fast' > \"$3\"\n");
+        for (const char *name : {"soffice", "soffice.bin", "python3"})
+            QVERIFY(QFile::setPermissions(bin + "/" + QLatin1String(name), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto made = [](const QString &pdf) {
+            QFile f(pdf);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const auto file = [&](const QString &name) {
+            write(dir.filePath(name), "x");
+            return dir.filePath(name);
+        };
+
+        OfficeRender render;
+        QSignalSpy done(&render, &OfficeRender::done);
+        // A preview or a chooser keeps no office: it starts one for the
+        // document. (A LibreOffice run for the first time only sets itself
+        // up, and is started again.)
+        QVERIFY(!office->ready());
+        render.render(file("first.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(QFile::exists(bin + "/set-up"));
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QVERIFY(offices().isEmpty());
+        done.clear();
+
+        // The file manager keeps one, and documents go to it.
+        office->keep(0);
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 1);
+        QCOMPARE(QByteArray::number(office->officePid()), offices().last());
+        render.render(file("second.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.at(0).at(1).toString(), OfficeRender::cachePath(dir.filePath("second.docx")));
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        QCOMPARE(QFileInfo(done.at(0).at(1).toString()).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+        done.clear();
+        // A spreadsheet is asked for a sheet to a page.
+        render.render(file("sums.xlsx"), {}, "xlsx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        QCOMPARE(made(bin + "/handed"), QByteArray("second.docx 0\nsums.xlsx 1\n"));
+        done.clear();
+        // Nothing but the PDFs is left in the cache.
+        QCOMPARE(QDir(OfficeRender::cacheDir()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), 3);
+        QCOMPARE(offices().size(), 1);
+
+        // One it can't show, as with a password, fails at once: no second try the slow way.
+        render.render(file("secret.locked"), "application/msword", "locked");
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(done.at(0).at(1).toString().isEmpty());
+        QVERIFY(!done.at(0).at(2).toString().isEmpty());
+        QCOMPARE(offices().size(), 1);
+        done.clear();
+
+        // An office that isn't there to ask: the document is converted the
+        // slow way, and the office started afresh.
+        const QByteArray before = offices().last();
+        render.render(file("lost.gone"), "application/msword", "gone");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 2);
+        QTRY_VERIFY(!running(before));
+        QVERIFY(running(offices().last()));
+        done.clear();
+
+        // After enough documents it's started afresh: it gains memory over a long run.
+        OfficeWarm::s_maxDocuments = 2;
+        render.render(file("third.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(offices().size(), 2);
+        render.render(file("fourth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 2);
+        QCOMPARE(made(done.at(1).at(1).toString()), QByteArray("%PDF-fast"));
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 3);
+        QTRY_VERIFY(!running(offices().at(1)));
+        done.clear();
+        // And once it has grown too big.
+        OfficeWarm::s_maxDocuments = oldDocuments;
+        OfficeWarm::s_maxMegabytes = -1;
+        render.render(file("fifth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 4);
+        OfficeWarm::s_maxMegabytes = oldMegabytes;
+        done.clear();
+
+        // A document stepped away from is left to finish, but one that holds
+        // the office up is ended with it, for the sake of the next.
+        OfficeWarm::s_patience = 100;
+        render.render(file("huge.slow"), "application/msword", "slow");
+        QTRY_COMPARE(made(bin + "/handed").count("huge.slow"), 1);
+        render.cancel();
+        QTRY_COMPARE(offices().size(), 5);
+        QTRY_VERIFY(office->ready());
+        QTRY_VERIFY(!running(offices().at(3)));
+        QCOMPARE(done.count(), 0);
+        render.render(file("sixth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        done.clear();
+
+        // It ends with the app.
+        const QByteArray last = offices().last();
+        QVERIFY(running(last));
+        office->stop();
+        QTRY_VERIFY(!running(last));
+        QVERIFY(!office->ready());
+        render.render(file("seventh.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QCOMPARE(offices().size(), 5);
+    }
+
+    // The real LibreOffice, where there is one with its Python bridge: kept
+    // running, it makes a spreadsheet's PDF, and refuses what isn't there.
+    void officeKeptRunningRendersWithTheRealLibreOffice()
+    {
+#ifndef __linux__
+        QSKIP("The office is kept running on Linux only.");
+#endif
+        const QString soffice = QStandardPaths::findExecutable("soffice");
+        if (soffice.isEmpty() || !QFileInfo(QFileInfo(QFileInfo(soffice).canonicalFilePath()).absolutePath() + "/soffice.bin").isExecutable()
+            || QProcess::execute("python3", {"-I", "-c", "import uno"}) != 0)
+            QSKIP("Needs LibreOffice and its Python bridge.");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray oldCache = qgetenv("XDG_CACHE_HOME");
+        OfficeWarm *office = OfficeWarm::instance();
+        const auto restore = qScopeGuard([&] {
+            office->stop();
+            if (oldCache.isEmpty())
+                qunsetenv("XDG_CACHE_HOME");
+            else
+                qputenv("XDG_CACHE_HOME", oldCache);
+        });
+        qputenv("XDG_CACHE_HOME", dir.filePath("cache").toUtf8());
+        const QString sheet = dir.filePath("two sheets #1.fods");
+        write(sheet, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                     "<office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+                     " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+                     " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" office:version=\"1.2\""
+                     " office:mimetype=\"application/vnd.oasis.opendocument.spreadsheet\"><office:body><office:spreadsheet>"
+                     "<table:table table:name=\"First\"><table:table-row><table:table-cell office:value-type=\"string\">"
+                     "<text:p>one</text:p></table:table-cell></table:table-row></table:table>"
+                     "<table:table table:name=\"Second\"><table:table-row><table:table-cell office:value-type=\"string\">"
+                     "<text:p>two</text:p></table:table-cell></table:table-row></table:table>"
+                     "</office:spreadsheet></office:body></office:document>\n");
+
+        // A profile's first run takes its time.
+        office->keep(0);
+        QTRY_VERIFY_WITH_TIMEOUT(office->ready(), 120000);
+        const qint64 pid = office->officePid();
+        QVERIFY(pid > 0);
+        OfficeRender render;
+        QSignalSpy done(&render, &OfficeRender::done);
+        render.render(sheet, {}, "fods");
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 60000);
+        const QString pdf = done.at(0).at(1).toString();
+        QCOMPARE(pdf, OfficeRender::cachePath(sheet));
+        QFile made(pdf);
+        QVERIFY(made.open(QIODevice::ReadOnly));
+        QVERIFY(made.readAll().startsWith("%PDF-"));
+        done.clear();
+        // What can't be opened is refused, by the same office.
+        render.render(dir.filePath("missing.docx"), {}, "docx");
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 60000);
+        QVERIFY(done.at(0).at(1).toString().isEmpty());
+        QVERIFY(!done.at(0).at(2).toString().isEmpty());
+        QCOMPARE(office->officePid(), pid);
+        office->stop();
+        // It ends with the app.
+        QTRY_VERIFY(!QFileInfo::exists(QStringLiteral("/proc/%1").arg(pid)));
     }
 
     void previewerReadsTextButNotBinaries()

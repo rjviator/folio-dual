@@ -841,7 +841,7 @@ private slots:
         const QByteArray oldCache = qgetenv("XDG_CACHE_HOME");
         OfficeWarm *office = OfficeWarm::instance();
         const int oldDocuments = OfficeWarm::s_maxDocuments, oldMegabytes = OfficeWarm::s_maxMegabytes,
-                  oldPatience = OfficeWarm::s_patience;
+                  oldPatience = OfficeRender::s_patience;
         const QString bin = dir.filePath("bin");
         const auto offices = [&] {
             QFile f(bin + "/offices");
@@ -860,7 +860,7 @@ private slots:
                     ::kill(pid.toInt(), SIGKILL);
             OfficeWarm::s_maxDocuments = oldDocuments;
             OfficeWarm::s_maxMegabytes = oldMegabytes;
-            OfficeWarm::s_patience = oldPatience;
+            OfficeRender::s_patience = oldPatience;
             qputenv("PATH", oldPath);
             if (oldCache.isEmpty())
                 qunsetenv("XDG_CACHE_HOME");
@@ -881,7 +881,7 @@ private slots:
         // python3 -I -c <bridge> <pipe> <wait> warm|convert <file> <pdf> <sheets>
         write(bin + "/python3", "#!/bin/sh\nhere=${0%/*}\nshift 5\n[ \"$1\" = warm ] && exit 0\n"
                                 "echo \"${2##*/} $4\" >> \"$here/handed\"\n"
-                                "case \"$2\" in *.locked) exit 2;; *.gone) exit 3;; *.slow) exec sleep 300;; esac\n"
+                                "case \"$2\" in *.locked) exit 2;; *.gone) exit 3;; *.slow) exec sleep 300;; *.pause) sleep 0.4;; esac\n"
                                 "printf '%%PDF-fast' > \"$3\"\n");
         for (const char *name : {"soffice", "soffice.bin", "python3"})
             QVERIFY(QFile::setPermissions(bin + "/" + QLatin1String(name), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
@@ -970,19 +970,39 @@ private slots:
         OfficeWarm::s_maxMegabytes = oldMegabytes;
         done.clear();
 
-        // A document stepped away from is left to finish, but one that holds
-        // the office up is ended with it, for the sake of the next.
-        OfficeWarm::s_patience = 100;
+        // A document stepped away from is finished all the same, and kept
+        // for coming back to; the one stepped to waits for the office to be
+        // free, which takes one at a time.
+        OfficeRender::s_patience = 20000;
+        const QString paused = file("long.pause");
+        render.render(paused, "application/msword", "pause");
+        QTRY_COMPARE(made(bin + "/handed").count("long.pause"), 1);
+        render.render(file("next.docx"), {}, "docx");
+        QCOMPARE(done.count(), 0);
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.at(0).at(0).toString(), dir.filePath("next.docx"));
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        QCOMPARE(made(OfficeRender::cached(paused)), QByteArray("%PDF-fast"));
+        QCOMPARE(offices().size(), 4);
+        done.clear();
+
+        // One that holds the office up isn't waited for long: the next is
+        // converted the slow way, and the office is left to it.
+        OfficeRender::s_patience = 100;
         render.render(file("huge.slow"), "application/msword", "slow");
         QTRY_COMPARE(made(bin + "/handed").count("huge.slow"), 1);
-        render.cancel();
-        QTRY_COMPARE(offices().size(), 5);
-        QTRY_VERIFY(office->ready());
-        QTRY_VERIFY(!running(offices().at(3)));
-        QCOMPARE(done.count(), 0);
         render.render(file("sixth.docx"), {}, "docx");
         QTRY_COMPARE(done.count(), 1);
-        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        done.clear();
+        // And once it has been on it that long, the next isn't kept waiting at all.
+        QTest::qWait(150);
+        render.render(file("eighth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QCOMPARE(offices().size(), 4);
+        QVERIFY(office->ready());
+        QVERIFY(running(offices().last()));
         done.clear();
 
         // It ends with the app.
@@ -994,7 +1014,7 @@ private slots:
         render.render(file("seventh.docx"), {}, "docx");
         QTRY_COMPARE(done.count(), 1);
         QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
-        QCOMPARE(offices().size(), 5);
+        QCOMPARE(offices().size(), 4);
     }
 
     // The real LibreOffice, where there is one with its Python bridge: kept
@@ -1773,6 +1793,92 @@ private slots:
         QTRY_COMPARE(pages(), 1);
         QMetaObject::invokeMethod(window.get(), "upDown", Q_ARG(QVariant, 1));
         QCOMPARE(steps(), 1);
+    }
+
+    // Stepping from PDF to PDF, as from one spreadsheet's pages to the
+    // next's: the pages left behind are destroyed and collected, which the
+    // viewer has to outlive; and a sheet wider than the window, shrunk to
+    // fit it, has to end up in the window, not off to one side of it.
+    void previewStepsBetweenPdfsAndKeepsWideSheetsInView()
+    {
+        QTemporaryDir dir;
+        const auto writePdf = [&](const QString &name, const QList<QSizeF> &pages) {
+            QPdfWriter pdf(dir.filePath(name));
+            pdf.setResolution(72);
+            pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+            pdf.setPageSize(QPageSize(pages.first(), QPageSize::Point));
+            QPainter painter(&pdf);
+            for (int i = 0; i < pages.size(); ++i) {
+                if (i > 0) {
+                    pdf.setPageSize(QPageSize(pages.at(i), QPageSize::Point));
+                    pdf.newPage();
+                }
+                painter.drawText(QRect(10, 10, 200, 40), Qt::AlignLeft, QStringLiteral("page %1").arg(i + 1));
+            }
+        };
+        writePdf("a-letter.pdf", {QSizeF(612, 792), QSizeF(612, 792), QSizeF(612, 792)});
+        writePdf("b-wide.pdf", {QSizeF(4500, 1600), QSizeF(300, 200)});
+        writePdf("c-wider.pdf", {QSizeF(6000, 500), QSizeF(2500, 1400), QSizeF(300, 200)});
+
+        Previewer previewer([](const QString &) -> QString { return {}; });
+        previewer.start(dir.filePath("a-letter.pdf"), false, "name");
+        Theme theme(dir.filePath("theme"));
+        Thumbnails thumbnails(dir.filePath("cache"), {dir.filePath("none")});
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("translator", QVariantMap{{"language", "en"}});
+        engine.rootContext()->setContextProperty("previewer", &previewer);
+        engine.addImageProvider("thumb", new ThumbnailProvider(&thumbnails));
+        QQmlComponent pdf(&engine);
+        pdf.setData("import QtQuick.Pdf\nPdfDocument {}\n", QUrl());
+        if (pdf.isError())
+            QSKIP("Qt PDF isn't installed");
+        QQmlComponent component(&engine, QUrl("qrc:/FolioUI/PreviewWindow.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window);
+        window->resize(900, 700);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        const auto find = [&](QQuickItem *from, const char *name) {
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+                if (!item || found)
+                    return;
+                if (QByteArray(item->metaObject()->className()).contains(name)) {
+                    found = item;
+                    return;
+                }
+                for (QQuickItem *child : item->childItems())
+                    walk(child);
+            };
+            walk(from);
+            return found;
+        };
+        // The pages' column is no wider than the view (and its scroll bar)
+        // once the document is in: nothing is laid out beside it.
+        const auto inView = [&] {
+            QQuickItem *view = find(window->contentItem(), "PdfMultiPageView");
+            QQuickItem *table = view ? find(view, "QQuickTableView") : nullptr;
+            return table && table->property("rows").toInt() > 0 && view->property("renderScale").toDouble() < 0.9
+                && table->property("contentWidth").toDouble() <= view->width() + 24;
+        };
+        for (int round = 0; round < 4; ++round) {
+            for (const char *wide : {"b-wide.pdf", "c-wider.pdf"}) {
+                previewer.show(dir.filePath(wide));
+                QTRY_VERIFY2(inView(), wide);
+                QMetaObject::invokeMethod(window->property("view").value<QObject *>(), "page", Q_ARG(QVariant, 1));
+                engine.collectGarbage();
+                QTest::qWait(40);
+            }
+            previewer.show(dir.filePath("a-letter.pdf"));
+            QTest::qWait(80);
+            QMetaObject::invokeMethod(window->property("view").value<QObject *>(), "page", Q_ARG(QVariant, 1));
+            engine.collectGarbage();
+            QTest::qWait(40);
+        }
     }
 
     void previewCopiesSelectedPdfTextFromNonCenterPage()

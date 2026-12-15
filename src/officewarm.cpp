@@ -1,4 +1,5 @@
 #include "officewarm.h"
+#include "officerender.h"
 #include "userdirs.h"
 
 #include <QCoreApplication>
@@ -17,7 +18,6 @@
 
 int OfficeWarm::s_maxDocuments = 200;
 int OfficeWarm::s_maxMegabytes = 600;
-int OfficeWarm::s_patience = 2000;
 
 // Hand-overs that may find nobody there, in a row, before it's given up.
 static const int s_tries = 5;
@@ -215,43 +215,59 @@ QProcess *OfficeWarm::client(const QStringList &request, int wait, QObject *pare
     return process;
 }
 
-QProcess *OfficeWarm::convert(const QString &source, const QString &pdf, bool sheets, QObject *parent) {
-    QProcess *process = client({"convert", source, pdf, sheets ? "1" : "0"}, 0, parent);
-    ++m_active;
-    // Counted here whoever is waiting for it, and however it ends.
-    const auto counted = std::make_shared<bool>(false);
-    const auto count = [this, counted](bool answered) {
-        if (*counted)
-            return;
-        *counted = true;
-        --m_active;
-        ended(answered);
-    };
-    connect(process, &QProcess::finished, this, [count](int code, QProcess::ExitStatus status) {
-        count(status == QProcess::NormalExit && (code == 0 || code == Refused));
+bool OfficeWarm::begin(const QString &path, bool sheets) {
+    if (m_client || !ready() || !OfficeRender::prepare())
+        return false;
+    // The file as it is now: saved again meanwhile, what's made is dropped.
+    const QString target = OfficeRender::cachePath(path);
+    const auto out = std::make_shared<QTemporaryDir>(OfficeRender::cacheDir() + "/render-XXXXXX");
+    if (!out->isValid())
+        return false;
+    QProcess *process = client({"convert", path, out->path() + "/preview.pdf", sheets ? "1" : "0"}, 0, this);
+    m_client = process;
+    m_path = path;
+    m_since.start();
+    connect(process, &QProcess::finished, this, [this, process, path, target, out](int code, QProcess::ExitStatus status) {
+        Result result = Lost;
+        if (process->property("givenUp").toBool()) {
+            result = Refused;
+        } else if (status == QProcess::NormalExit && code == 0) {
+            result = Made;
+            if (OfficeRender::cachePath(path) == target)
+                OfficeRender::keep(out->path(), target);
+        } else if (status == QProcess::NormalExit && code == 2) {
+            result = Refused;
+        }
+        done(process, result);
     });
-    connect(process, &QProcess::errorOccurred, this, [count](QProcess::ProcessError error) {
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
-            count(false);
+            done(process, Lost);
     });
-    return process;
+    // A document LibreOffice can't get through is given up on, and the
+    // office with it: it's started afresh.
+    QTimer::singleShot(90 * 1000, process, [process] {
+        process->setProperty("givenUp", true);
+        endGroup(process);
+    });
+    process->start();
+    return true;
 }
 
-void OfficeWarm::abandon(QProcess *client) {
-    client->setParent(this);
-    connect(client, &QProcess::finished, client, &QObject::deleteLater);
-    connect(client, &QProcess::errorOccurred, client, [client](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
-            client->deleteLater();
-    });
-    if (client->state() == QProcess::NotRunning)
-        client->deleteLater();
-    else
-        QTimer::singleShot(s_patience, client, [client] { endGroup(client); });
+void OfficeWarm::done(QProcess *process, Result result) {
+    if (process != m_client)
+        return;
+    const QString path = m_path;
+    m_client = nullptr;
+    m_path.clear();
+    process->deleteLater();
+    ended(result != Lost && !process->property("givenUp").toBool());
+    emit finished(path, result);
+    emit idle();
 }
 
-// A hand-over has ended. One the office never answered means the office is
-// gone or stuck; an answered one counts towards starting it afresh.
+// A document has been through, or not. One the office never answered means
+// the office is gone or stuck; an answered one counts towards starting it afresh.
 void OfficeWarm::ended(bool answered) {
     if (!m_kept)
         return;
@@ -264,7 +280,7 @@ void OfficeWarm::ended(bool answered) {
     }
     m_failures = 0;
     ++m_documents;
-    if (m_active == 0 && m_ready && (m_documents >= s_maxDocuments || megabytes() > s_maxMegabytes))
+    if (m_ready && (m_documents >= s_maxDocuments || megabytes() > s_maxMegabytes))
         restart();
 }
 
@@ -283,6 +299,9 @@ int OfficeWarm::megabytes() const {
 void OfficeWarm::end() {
     m_ready = false;
     m_starting = false;
+    // What was being rendered ends with the office, and is answered as lost.
+    if (m_client)
+        endGroup(m_client);
     if (m_warming) {
         QProcess *asking = m_warming;
         m_warming = nullptr;

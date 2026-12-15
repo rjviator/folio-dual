@@ -5,7 +5,10 @@
 #include <QProcess>
 #include <QString>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <memory>
+
+#include "officewarm.h"
 
 // Word, Excel and PowerPoint files (and their OpenDocument cousins) have no
 // viewer of their own: LibreOffice renders them to a PDF in the background,
@@ -30,6 +33,13 @@ public:
     // Where the file's PDF is kept, rendered or not.
     static QString cachePath(const QString &path);
     static QString cacheDir();
+    // Makes the cache's folder, its owner's alone.
+    static bool prepare();
+    // Moves the PDF made in `folder` to `target`, in the cache: gives it, or nothing.
+    static QString keep(const QString &folder, const QString &target);
+    // How long a document waits for the office kept running while that is
+    // on another, in milliseconds, before a LibreOffice is started for it.
+    static int s_patience;
     // Drops the PDFs used longest ago once the cache passes `limit` bytes.
     // `keep` stays whatever its size: the PDF about to be shown.
     static void trim(qint64 limit = 500ll * 1024 * 1024, const QString &keep = {});
@@ -51,12 +61,18 @@ private:
         QString target;
         std::shared_ptr<QTemporaryDir> out;
     };
-    void hand(const Job &job);
+    void handedBack(const QString &path, OfficeWarm::Result result);
+    void slowly();
     void convert(const Job &job, const QString &soffice);
     void finish(QProcess *process, const Job &job, bool ok);
 
+    // The LibreOffice started for this document, when it goes the slow way.
     QPointer<QProcess> m_process;
-    // Whether that is a hand-over to the office kept running.
+    // Handed to the office kept running; `m_queued` while that is still on
+    // another document, which `m_patience` waits for only so long.
     bool m_handed = false;
-    QString m_path;
+    bool m_queued = false;
+    QTimer m_patience;
+    QString m_path, m_mime, m_extension;
+    int m_attempt = 0;
 };

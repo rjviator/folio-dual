@@ -12,14 +12,39 @@ Item {
 
     property var activeSelection: null
     property int activeSelectionPage: -1
-    readonly property var tracked: new WeakSet()
+    // The items in the view whose children and selections are watched. A
+    // plain Set, made anew on every walk so it holds only what's there: a
+    // WeakSet crashes Qt once pages it held have been destroyed and collected,
+    // as they are whenever another document or page is shown.
+    property var tracked: new Set()
 
     // A spreadsheet's PDF has one sheet to a page, each named in its outline:
     // the sheets are offered as tabs along the bottom, as in a spreadsheet.
     readonly property bool sheets: previewer.sheets && sheetTabs.count > 0
     // A sheet is as wide as its columns, so it gets the whole width.
-    function fit() { view.scaleToWidth(previewer.sheets ? width - 48 : Math.min(width - 48, 960), height) }
-    function zoomBy(factor) { view.renderScale = Math.max(0.1, Math.min(10, view.renderScale * factor)) }
+    function fit() {
+        view.scaleToWidth(previewer.sheets ? width - 48 : Math.min(width - 48, 960), height)
+        Qt.callLater(pdf.settle)
+    }
+    function zoomBy(factor) {
+        view.renderScale = Math.max(0.1, Math.min(10, view.renderScale * factor))
+        Qt.callLater(pdf.settle)
+    }
+    // Qt's view lays its pages out again when the scale changes, but by the
+    // width they had before it did: a sheet wider than the window, shrunk to
+    // fit, is left centred in a column as wide as it was, off to the side
+    // where nobody sees it. Its table is asked again once the scale is in.
+    function settle() {
+        // (And by the widest page of the document shown before, which it
+        // only looks up again when the scale changes: so it's changed, and back.)
+        const scale = view.renderScale
+        view.renderScale = scale * 1.001
+        view.renderScale = scale
+        const children = view.children || []
+        for (let i = 0; i < children.length; ++i)
+            if (typeof children[i].forceLayout === "function")
+                children[i].forceLayout()
+    }
     function scroll(direction) { page(direction) }
     function page(direction) {
         view.goToPage(Math.max(0, Math.min(doc.pageCount - 1, view.currentPage + direction)))
@@ -32,15 +57,20 @@ Item {
             && bounds.x + bounds.width > 0 && bounds.x < view.width
     }
     function trackSelections() {
+        const known = pdf.tracked
+        const seen = new Set()
         function walk(item) {
             if (!item)
                 return
-            if (item.contentItem && !pdf.tracked.has(item.contentItem)) {
-                pdf.tracked.add(item.contentItem)
-                item.contentItem.childrenChanged.connect(pdf.trackSelections)
+            if (item.contentItem) {
+                if (!known.has(item.contentItem))
+                    item.contentItem.childrenChanged.connect(pdf.trackSelections)
+                seen.add(item.contentItem)
             }
-            if (typeof item.copyToClipboard === "function" && !pdf.tracked.has(item)) {
-                pdf.tracked.add(item)
+            const selects = typeof item.copyToClipboard === "function"
+            if (selects)
+                seen.add(item)
+            if (selects && !known.has(item)) {
                 item.textChanged.connect(() => {
                     if (item.text.length > 0) {
                         const previous = pdf.activeSelection
@@ -59,6 +89,7 @@ Item {
                 walk(children[i])
         }
         walk(view)
+        pdf.tracked = seen
     }
     function copy() {
         previewer.suppressCopyRelease(pdf.Window.window)

@@ -33,7 +33,28 @@ const QSet<QString> &otherExtensions() {
 }
 }
 
-OfficeRender::OfficeRender(QObject *parent) : QObject(parent) {}
+int OfficeRender::s_patience = 1500;
+
+OfficeRender::OfficeRender(QObject *parent) : QObject(parent) {
+    m_patience.setSingleShot(true);
+    connect(&m_patience, &QTimer::timeout, this, [this] {
+        // The office is still on another document: this one doesn't wait for it.
+        if (m_queued)
+            slowly();
+    });
+    OfficeWarm *office = OfficeWarm::instance();
+    connect(office, &OfficeWarm::finished, this, &OfficeRender::handedBack);
+    connect(office, &OfficeWarm::idle, this, [this, office] {
+        if (!m_queued)
+            return;
+        if (office->begin(m_path, isSheet(m_mime, m_extension))) {
+            m_queued = false;
+            m_patience.stop();
+        } else if (!office->ready()) {
+            slowly();
+        }
+    });
+}
 
 OfficeRender::~OfficeRender() { cancel(); }
 
@@ -104,17 +125,39 @@ void OfficeRender::cancel() {
     if (m_process) {
         m_process->disconnect(this);
         QProcess *process = m_process;
-        if (m_handed) {
-            // The office kept running can't be told to stop.
-            OfficeWarm::instance()->abandon(process);
-        } else {
-            connect(process, &QProcess::finished, process, &QObject::deleteLater);
-            stop(process);
-        }
+        connect(process, &QProcess::finished, process, &QObject::deleteLater);
+        stop(process);
         m_process = nullptr;
     }
+    // One handed to the office kept running is left to finish there: it
+    // can't be told to stop, and its PDF is kept for coming back to.
     m_handed = false;
+    m_queued = false;
+    m_patience.stop();
     m_path.clear();
+}
+
+// The cache and its folder are their owner's alone: a document's pages are as private as the document.
+bool OfficeRender::prepare() {
+    const QString folio = QFileInfo(cacheDir()).absolutePath();
+    if (!QDir().mkpath(cacheDir()))
+        return false;
+    QFile::setPermissions(folio, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QFile::setPermissions(cacheDir(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    return true;
+}
+
+// The PDF made in `folder` becomes the one kept at `target`.
+QString OfficeRender::keep(const QString &folder, const QString &target) {
+    const QFileInfoList made = QDir(folder).entryInfoList({"*.pdf"}, QDir::Files);
+    if (made.isEmpty() || made.first().size() <= 0)
+        return {};
+    QFile::remove(target);
+    if (!QFile::rename(made.first().absoluteFilePath(), target))
+        return {};
+    QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner);
+    trim(500ll * 1024 * 1024, target);
+    return target;
 }
 
 void OfficeRender::render(const QString &path, const QString &mime, const QString &extension, int attempt) {
@@ -128,27 +171,74 @@ void OfficeRender::render(const QString &path, const QString &mime, const QStrin
         return;
     }
 
-    // A document's pages are as private as the document: the cache is its owner's alone.
-    const QString folio = QFileInfo(cacheDir()).absolutePath();
-    QDir().mkpath(cacheDir());
-    QFile::setPermissions(folio, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    QFile::setPermissions(cacheDir(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-    // The file as it is now: saved again while it converts, the PDF is of the old one.
-    const QString target = cachePath(path);
-    auto out = std::make_shared<QTemporaryDir>(cacheDir() + "/render-XXXXXX");
-    if (!out->isValid()) {
+    m_mime = mime;
+    m_extension = extension;
+    m_attempt = attempt;
+    if (!prepare()) {
         m_path.clear();
         emit done(path, {}, tr("Couldn't make a preview of this document."));
         return;
     }
-
-    const Job job{path, mime, extension, attempt, target, out};
     // The office the file manager keeps running takes it, if it's there:
-    // starting one is most of the wait.
-    if (OfficeWarm::instance()->ready())
-        hand(job);
+    // starting one is most of the wait. It takes one document at a time, so
+    // while it's on another this one waits a moment for it, and no longer.
+    OfficeWarm *office = OfficeWarm::instance();
+    if (office->ready()) {
+        if (office->rendering() == path || office->begin(path, isSheet(mime, extension))) {
+            m_handed = true;
+            return;
+        }
+        // On a document that's taking its time, it isn't waited for again.
+        const qint64 left = s_patience - office->busyFor();
+        if (left > 0) {
+            m_handed = true;
+            m_queued = true;
+            m_patience.start(int(left));
+            return;
+        }
+    }
+    slowly();
+}
+
+// The office kept running has been through a document.
+void OfficeRender::handedBack(const QString &path, OfficeWarm::Result result) {
+    if (!m_handed || m_queued || path != m_path)
+        return;
+    if (result == OfficeWarm::Lost) {
+        // It wasn't there to ask after all.
+        slowly();
+        return;
+    }
+    m_handed = false;
+    m_path.clear();
+    const QString pdf = result == OfficeWarm::Made ? cached(path) : QString();
+    if (result == OfficeWarm::Made && pdf.isEmpty() && m_attempt < 2) {
+        // Saved while it was converted: it's made again, a couple of times at most.
+        render(path, m_mime, m_extension, m_attempt + 1);
+        return;
+    }
+    if (pdf.isEmpty())
+        emit done(path, {}, tr("Couldn't make a preview of this document."));
     else
-        convert(job, soffice);
+        emit done(path, pdf, {});
+}
+
+// The slow way: a LibreOffice started for this document alone.
+void OfficeRender::slowly() {
+    m_handed = false;
+    m_queued = false;
+    m_patience.stop();
+    const QString path = m_path;
+    const QString soffice = converter();
+    // The file as it is now: saved again while it converts, the PDF is of the old one.
+    const QString target = cachePath(path);
+    auto out = std::make_shared<QTemporaryDir>(cacheDir() + "/render-XXXXXX");
+    if (soffice.isEmpty() || !out->isValid()) {
+        m_path.clear();
+        emit done(path, {}, tr("Couldn't make a preview of this document."));
+        return;
+    }
+    convert(Job{path, m_mime, m_extension, m_attempt, target, out}, soffice);
 }
 
 // What was made, if anything, becomes the file's PDF.
@@ -156,7 +246,6 @@ void OfficeRender::finish(QProcess *process, const Job &job, bool ok) {
     if (process != m_process)
         return;
     m_process = nullptr;
-    m_handed = false;
     m_path.clear();
     process->deleteLater();
     // Saved while it was converted: what was made may be of either
@@ -168,69 +257,12 @@ void OfficeRender::finish(QProcess *process, const Job &job, bool ok) {
         }
         ok = false;
     }
-    QString pdf;
-    if (ok) {
-        const QFileInfoList made = QDir(job.out->path()).entryInfoList({"*.pdf"}, QDir::Files);
-        if (!made.isEmpty() && made.first().size() > 0) {
-            pdf = job.target;
-            QFile::remove(pdf);
-            if (QFile::rename(made.first().absoluteFilePath(), pdf))
-                QFile::setPermissions(pdf, QFile::ReadOwner | QFile::WriteOwner);
-            else
-                pdf.clear();
-        }
-    }
+    const QString pdf = ok ? keep(job.out->path(), job.target) : QString();
     if (pdf.isEmpty()) {
         emit done(job.path, {}, tr("Couldn't make a preview of this document."));
         return;
     }
-    trim(500ll * 1024 * 1024, pdf);
     emit done(job.path, pdf, {});
-}
-
-// Handed to the office kept running. One it can't show is given up on; when
-// the office isn't there to ask after all, the document is converted the
-// slow way instead.
-void OfficeRender::hand(const Job &job) {
-    QProcess *process = OfficeWarm::instance()->convert(job.path, job.out->path() + "/preview.pdf",
-                                                        isSheet(job.mime, job.extension), this);
-    m_process = process;
-    m_handed = true;
-    const auto slowly = [this, process, job] {
-        if (process != m_process)
-            return;
-        m_process = nullptr;
-        m_handed = false;
-        process->deleteLater();
-        const QString soffice = converter();
-        if (soffice.isEmpty()) {
-            m_path.clear();
-            emit done(job.path, {}, tr("Couldn't make a preview of this document."));
-            return;
-        }
-        QFile::remove(job.out->path() + "/preview.pdf");
-        convert(job, soffice);
-    };
-    connect(process, &QProcess::finished, this, [this, process, job, slowly](int code, QProcess::ExitStatus status) {
-        // Given up on below: the office never got through it.
-        if (process->property("givenUp").toBool())
-            finish(process, job, false);
-        else if (status == QProcess::NormalExit && (code == 0 || code == OfficeWarm::Refused))
-            finish(process, job, code == 0);
-        else
-            slowly();
-    });
-    connect(process, &QProcess::errorOccurred, this, [slowly](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
-            slowly();
-    });
-    // A document LibreOffice can't get through is given up on, and the
-    // office with it: ending the hand-over starts it afresh.
-    QTimer::singleShot(90 * 1000, process, [process] {
-        process->setProperty("givenUp", true);
-        stop(process);
-    });
-    process->start();
 }
 
 // Converted by a LibreOffice started for this document alone.

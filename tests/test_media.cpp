@@ -1881,6 +1881,123 @@ private slots:
         }
     }
 
+    // A spreadsheet's sheets each get a size of their own: one that fits the
+    // window with a little shrinking is shrunk to fit; a big one is shown at
+    // its own size from its top left corner instead of too small to read;
+    // a small one is enlarged, to twice its size at most, in the middle. A
+    // stand-in soffice hands over PDFs made here.
+    void previewShowsBigSheetsAtAReadableSize()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray oldPath = qgetenv("PATH");
+        const QByteArray oldCache = qgetenv("XDG_CACHE_HOME");
+        const auto restore = qScopeGuard([&] {
+            qputenv("PATH", oldPath);
+            if (oldCache.isEmpty())
+                qunsetenv("XDG_CACHE_HOME");
+            else
+                qputenv("XDG_CACHE_HOME", oldCache);
+        });
+        qputenv("XDG_CACHE_HOME", dir.filePath("cache").toUtf8());
+        QVERIFY(QDir().mkpath(dir.filePath("bin")));
+        QVERIFY(QDir().mkpath(dir.filePath("made")));
+        // soffice ... --outdir <dir> <file>: the PDF made here for that file.
+        write(dir.filePath("bin/soffice"), QByteArray("#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = --outdir ] && out=$2; shift; done\n"
+                                                      "name=${1##*/}\ncp \"") + dir.filePath("made").toUtf8() + "/${name%.*}.pdf\" \"$out/${name%.*}.pdf\"\n");
+        QVERIFY(QFile::setPermissions(dir.filePath("bin/soffice"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("PATH", dir.filePath("bin").toUtf8() + ":" + oldPath);
+        const auto workbook = [&](const QString &name, const QList<QSizeF> &sheets) {
+            QPdfWriter pdf(dir.filePath("made/" + name + ".pdf"));
+            pdf.setResolution(72);
+            pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+            pdf.setPageSize(QPageSize(sheets.first(), QPageSize::Point));
+            QPainter painter(&pdf);
+            for (int i = 0; i < sheets.size(); ++i) {
+                if (i > 0) {
+                    pdf.setPageSize(QPageSize(sheets.at(i), QPageSize::Point));
+                    pdf.newPage();
+                }
+                painter.drawText(QRect(10, 10, 200, 40), Qt::AlignLeft, QStringLiteral("sheet %1").arg(i + 1));
+            }
+            write(dir.filePath(name + ".xlsx"), "x");
+            return dir.filePath(name + ".xlsx");
+        };
+        const QString big = workbook("big", {QSizeF(4500, 1600), QSizeF(300, 200)});
+        const QString snug = workbook("snug", {QSizeF(1000, 800)});
+
+        Previewer previewer([](const QString &) -> QString { return {}; });
+        previewer.start(big, false, "name");
+        Theme theme(dir.filePath("theme"));
+        Thumbnails thumbnails(dir.filePath("thumbs"), {dir.filePath("none")});
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("translator", QVariantMap{{"language", "en"}});
+        engine.rootContext()->setContextProperty("previewer", &previewer);
+        engine.addImageProvider("thumb", new ThumbnailProvider(&thumbnails));
+        QQmlComponent pdf(&engine);
+        pdf.setData("import QtQuick.Pdf\nPdfDocument {}\n", QUrl());
+        if (pdf.isError())
+            QSKIP("Qt PDF isn't installed");
+        QQmlComponent component(&engine, QUrl("qrc:/FolioUI/PreviewWindow.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window);
+        window->resize(900, 700);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        const auto find = [&](QQuickItem *from, const char *name, int frame = -1) {
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+                if (!item || found)
+                    return;
+                if (QByteArray(item->metaObject()->className()).contains(name)
+                    && (frame < 0 || item->property("currentFrame").toInt() == frame)) {
+                    found = item;
+                    return;
+                }
+                for (QQuickItem *child : item->childItems())
+                    walk(child);
+            };
+            walk(from);
+            return found;
+        };
+        // Where a sheet's page lies across the view, and at what scale.
+        struct Lie { double scale = 0, left = 0, right = 0, top = 0, width = 0; bool there = false; };
+        const auto lie = [&](int sheet) {
+            Lie l;
+            QQuickItem *view = find(window->contentItem(), "PdfMultiPageView");
+            QQuickItem *page = view ? find(view, "PdfPageImage", sheet) : nullptr;
+            if (!page || !previewer.property("sheets").toBool() || previewer.property("viewer").toString() != "pdf")
+                return l;
+            const QRectF at(page->mapToItem(view, QPointF(0, 0)), QSizeF(page->width(), page->height()));
+            l = {view->property("renderScale").toDouble(), at.left(), at.right(), at.top(), view->width(), true};
+            return l;
+        };
+        Lie l;
+        // The big sheet: its own size, its top left corner in the corner.
+        QTRY_VERIFY2((l = lie(0)).there && qAbs(l.scale - 1) < 0.01 && l.left >= 0 && l.left < 40 && l.top >= 0 && l.top < 40,
+                     qPrintable(QStringLiteral("scale %1 left %2 top %3").arg(l.scale).arg(l.left).arg(l.top)));
+        QTest::qWait(150);
+        // The small one: twice its size, in the middle. (The last sheet, and
+        // short: it's as far up as the end of the pages lets it be.)
+        QObject *viewer = window->property("view").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(viewer, "page", Q_ARG(QVariant, 1)));
+        QTRY_VERIFY2((l = lie(1)).there && qAbs(l.scale - 2) < 0.01 && qAbs((l.left + l.right) / 2 - l.width / 2) < 20 && l.top >= 0 && l.top < 300,
+                     qPrintable(QStringLiteral("scale %1 left %2 right %3 top %4 of %5").arg(l.scale).arg(l.left).arg(l.right).arg(l.top).arg(l.width)));
+        // And back.
+        viewer = window->property("view").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(viewer, "page", Q_ARG(QVariant, -1)));
+        QTRY_VERIFY2((l = lie(0)).there && qAbs(l.scale - 1) < 0.01 && l.left >= 0 && l.left < 40 && l.top >= 0 && l.top < 40,
+                     qPrintable(QStringLiteral("scale %1 left %2 top %3").arg(l.scale).arg(l.left).arg(l.top)));
+        // One that needs only a little shrinking is shrunk to fit, all of it across the view.
+        previewer.show(snug);
+        QTRY_VERIFY2((l = lie(0)).there && l.scale > 0.75 && l.scale < 0.95 && l.left >= 0 && l.right <= l.width,
+                     qPrintable(QStringLiteral("scale %1 left %2 right %3 of %4").arg(l.scale).arg(l.left).arg(l.right).arg(l.width)));
+    }
+
     void previewCopiesSelectedPdfTextFromNonCenterPage()
     {
         QTemporaryDir dir;

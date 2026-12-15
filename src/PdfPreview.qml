@@ -21,10 +21,52 @@ Item {
     // A spreadsheet's PDF has one sheet to a page, each named in its outline:
     // the sheets are offered as tabs along the bottom, as in a spreadsheet.
     readonly property bool sheets: previewer.sheets && sheetTabs.count > 0
-    // A sheet is as wide as its columns, so it gets the whole width.
-    function fit() {
-        view.scaleToWidth(previewer.sheets ? width - 48 : Math.min(width - 48, 960), height)
-        Qt.callLater(pdf.settle)
+    // A sheet is as wide as its columns, so it gets the whole width: shrunk
+    // to fit when that takes only a little, and never enlarged past twice
+    // its size. A big sheet shrunk to fit would be too small to read, so it's
+    // shown at its own size instead, from its top left corner, to be scrolled.
+    function sheetScale(page) {
+        const wide = doc.pagePointSize(page).width
+        const room = pdf.width - 48
+        if (!(wide > 0) || room <= 0)
+            return 1
+        const fits = room / wide
+        return fits >= 0.75 ? Math.min(fits, 2) : 1
+    }
+    function fit(page) {
+        const shown = page === undefined ? Math.max(0, view.currentPage) : page
+        if (previewer.sheets)
+            view.renderScale = pdf.sheetScale(shown)
+        else
+            view.scaleToWidth(Math.min(width - 48, 960), height)
+        Qt.callLater(() => { pdf.settle(); pdf.place(shown) })
+    }
+    // A sheet has a size of its own, and is shown from its top.
+    function showSheet(page) {
+        view.goToLocation(page, Qt.point(0, 0), pdf.sheetScale(page))
+        Qt.callLater(() => { pdf.settle(); pdf.place(page, true) })
+    }
+    // Qt's view centres every page in a column as wide as the widest: a
+    // sheet wider than the view is put with its left edge in sight, and a
+    // narrower one in the middle.
+    function place(page, fromTop) {
+        const table = pdf.table()
+        if (!table || !previewer.sheets)
+            return
+        if (fromTop)
+            table.positionViewAtRow(page, Qt.AlignTop)
+        const wide = doc.pagePointSize(page).width * view.renderScale
+        const column = table.contentWidth
+        const room = table.width
+        const x = wide > room - 24 ? (column - wide) / 2 - 12 : (column - room) / 2
+        table.contentX = table.originX + Math.max(0, Math.min(x, column - room))
+    }
+    function table() {
+        const children = view.children || []
+        for (let i = 0; i < children.length; ++i)
+            if (typeof children[i].forceLayout === "function")
+                return children[i]
+        return null
     }
     function zoomBy(factor) {
         view.renderScale = Math.max(0.1, Math.min(10, view.renderScale * factor))
@@ -40,14 +82,17 @@ Item {
         const scale = view.renderScale
         view.renderScale = scale * 1.001
         view.renderScale = scale
-        const children = view.children || []
-        for (let i = 0; i < children.length; ++i)
-            if (typeof children[i].forceLayout === "function")
-                children[i].forceLayout()
+        const table = pdf.table()
+        if (table)
+            table.forceLayout()
     }
     function scroll(direction) { page(direction) }
     function page(direction) {
-        view.goToPage(Math.max(0, Math.min(doc.pageCount - 1, view.currentPage + direction)))
+        const to = Math.max(0, Math.min(doc.pageCount - 1, view.currentPage + direction))
+        if (previewer.sheets)
+            pdf.showSheet(to)
+        else
+            view.goToPage(to)
     }
     function isVisibleInView(item) {
         if (!item || !item.visible)
@@ -107,7 +152,7 @@ Item {
             pdf.activeSelectionPage = -1
             view.selectedText = ""
         }
-        onStatusChanged: if (doc.status === PdfDocument.Ready) Qt.callLater(() => { pdf.fit(); pdf.trackSelections() })
+        onStatusChanged: if (doc.status === PdfDocument.Ready) Qt.callLater(() => { pdf.fit(0); pdf.trackSelections() })
     }
 
     PdfMultiPageView {
@@ -195,7 +240,7 @@ Item {
                     font.weight: tab.current ? Font.DemiBold : Font.Normal
                 }
                 HoverHandler { id: hover }
-                TapHandler { onTapped: view.goToPage(tab.page) }
+                TapHandler { onTapped: pdf.showSheet(tab.page) }
             }
         }
         // Counted apart from the list, which makes its tabs only once shown.

@@ -46,6 +46,28 @@ static QString desktopRecentFile() {
         + QStringLiteral("/recently-used.xbel");
 }
 
+int FolderModel::s_rewatch = 3000;
+
+// What a path leads to, as the kernel knows it. A cloud drive's mount can
+// replace a folder with a new one of the same name and number (rclone does,
+// each time it's told to forget its listings so that other devices' changes
+// show), and a watch stays on the old one, where nothing happens any more.
+static QByteArray folderIdentity(const QString &path) {
+#ifdef Q_OS_LINUX
+    alignas(struct file_handle) char space[sizeof(struct file_handle) + MAX_HANDLE_SZ];
+    auto *handle = reinterpret_cast<struct file_handle *>(space);
+    handle->handle_bytes = MAX_HANDLE_SZ;
+    int mount = 0;
+    if (name_to_handle_at(AT_FDCWD, QFile::encodeName(path).constData(), handle, &mount, 0) != 0)
+        return {};
+    return QByteArray::number(handle->handle_type) + ':'
+        + QByteArray(reinterpret_cast<const char *>(handle->f_handle), int(handle->handle_bytes)).toHex();
+#else
+    Q_UNUSED(path);
+    return {};
+#endif
+}
+
 FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
     // Copies, saves and downloads change a folder in bursts; wait for the
     // burst to settle instead of relisting on every event.
@@ -73,6 +95,7 @@ FolderModel::FolderModel(QObject *parent) : QAbstractListModel(parent) {
             m_watcher.addPath(file);
     });
     connect(&m_debounce, &QTimer::timeout, this, &FolderModel::reload);
+    connect(&m_rewatch, &QTimer::timeout, this, &FolderModel::identify);
     m_staleClear.setSingleShot(true);
     m_staleClear.setInterval(150);
     connect(&m_staleClear, &QTimer::timeout, this, &FolderModel::clearEntries);
@@ -370,6 +393,8 @@ void FolderModel::setPath(const QString &path) {
         m_watcher.removePaths(m_watcher.directories());
     if (!m_watcher.files().isEmpty())
         m_watcher.removePaths(m_watcher.files());
+    m_rewatch.stop();
+    m_identity.clear();
     m_path = clean;
     m_recountAll = false;
     m_expanded.clear();
@@ -434,9 +459,42 @@ void FolderModel::loadPath() {
                 m_watcher.addPath(desktop);
         } else {
             m_watcher.addPath(m_path);
+            // A cloud drive's folder is asked now and then whether it's
+            // still the one that's watched.
+            if (FileOps::cloudDrive(m_path)) {
+                m_identity = folderIdentity(m_path);
+                if (!m_identity.isEmpty())
+                    m_rewatch.start(s_rewatch);
+            }
         }
     }
     reload();
+}
+
+// Off the main thread: a cloud drive can take its time to answer. A folder
+// that's been replaced is watched again, with the folders open in it, and
+// listed again for what was missed in between.
+void FolderModel::identify() {
+    if (m_identifying || m_path.isEmpty())
+        return;
+    m_identifying = true;
+    const QString path = m_path;
+    auto *watcher = new QFutureWatcher<QByteArray>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, path] {
+        watcher->deleteLater();
+        m_identifying = false;
+        const QByteArray now = watcher->result();
+        if (path != m_path || now.isEmpty() || now == m_identity)
+            return;
+        m_identity = now;
+        const QStringList watched = m_watcher.directories();
+        if (!watched.isEmpty()) {
+            m_watcher.removePaths(watched);
+            m_watcher.addPaths(watched);
+        }
+        m_debounce.start();
+    });
+    watcher->setFuture(QtConcurrent::run([path] { return folderIdentity(path); }));
 }
 
 namespace {

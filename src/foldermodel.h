@@ -156,6 +156,9 @@ public:
     // Listings run here, not on the global pool, so folder counts and file
     // transfers can't hold up the folder just opened.
     static QThreadPool &listingPool();
+    // How often a folder on a cloud drive is asked whether it's still the
+    // one being watched, in milliseconds.
+    static int s_rewatch;
 
     // Synchronous building blocks, used by the background passes and tests.
     // A listing stops, empty, as soon as `stop` returns true. Names sort
@@ -321,4 +324,8 @@ private:
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QTimer m_staleClear;
+    QTimer m_rewatch;
+    QByteArray m_identity;
+    bool m_identifying = false;
+    void identify();
 };

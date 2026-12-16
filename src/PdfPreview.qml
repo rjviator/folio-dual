@@ -61,11 +61,18 @@ Item {
         const x = wide > room - 24 ? (column - wide) / 2 - 12 : (column - room) / 2
         table.contentX = table.originX + Math.max(0, Math.min(x, column - room))
     }
+    // Qt's view puts a page it has scrolled past by, to use again for
+    // another: one used again while its picture is still being made keeps
+    // showing the page it had, under the other's tab. So pages aren't put
+    // by, and each is made for the page it shows.
     function table() {
         const children = view.children || []
         for (let i = 0; i < children.length; ++i)
-            if (typeof children[i].forceLayout === "function")
+            if (typeof children[i].forceLayout === "function") {
+                if (children[i].reuseItems)
+                    children[i].reuseItems = false
                 return children[i]
+            }
         return null
     }
     function zoomBy(factor) {
@@ -161,7 +168,7 @@ Item {
         anchors.bottomMargin: pdf.sheets ? sheetBar.height : 0
         document: doc
         visible: doc.status === PdfDocument.Ready
-        Component.onCompleted: pdf.trackSelections()
+        Component.onCompleted: { pdf.table(); pdf.trackSelections() }
     }
 
     FolioText {

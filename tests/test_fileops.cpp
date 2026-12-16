@@ -1,6 +1,9 @@
 #include "platform.h"
 #include "test_helpers.h"
 
+#include <QStandardPaths>
+#include <QProcess>
+#include <QStorageInfo>
 #include <QDragLeaveEvent>
 #include <QWindow>
 
@@ -659,6 +662,78 @@ private slots:
         QVERIFY(!model.loading());
         QVERIFY(!loaded.wait(200));
         QCOMPARE(model.count(), 0);
+    }
+
+    // rclone, told to forget its listings (as it is every few minutes, so
+    // that what other devices changed shows), replaces each folder with a new
+    // one of the same name, and a watch on the old one hears nothing more:
+    // a download into the folder shown didn't appear until the folder was
+    // left and come back to. Checked on a real rclone mount of a folder here.
+    void folderModelKeepsWatchingACloudFolderItsMountReplaced()
+    {
+#ifndef Q_OS_LINUX
+        QSKIP("rclone's mounts are watched this way on Linux only");
+#else
+        if (QStandardPaths::findExecutable("rclone").isEmpty() || QStandardPaths::findExecutable("fusermount3").isEmpty())
+            QSKIP("rclone and fusermount3 aren't installed");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for (const char *sub : {"drive/Downloads", "mount", "cache"})
+            QVERIFY(QDir().mkpath(dir.filePath(sub)));
+        write(dir.filePath("drive/Downloads/old.txt"), "x");
+        const QString mount = dir.filePath("mount");
+        const QString socket = dir.filePath("rc.sock");
+        QProcess rclone;
+        rclone.setProcessChannelMode(QProcess::MergedChannels);
+        rclone.start("rclone", {"mount", dir.filePath("drive"), mount, "--config", "/dev/null", "--vfs-cache-mode", "full",
+                                "--cache-dir", dir.filePath("cache"), "--dir-cache-time", "8760h", "--vfs-write-back", "200ms",
+                                "--rc", "--rc-no-auth", "--rc-addr", "unix://" + socket});
+        const auto unmount = qScopeGuard([&] {
+            QProcess::execute("fusermount3", {"-u", "-z", mount});
+            rclone.terminate();
+            if (!rclone.waitForFinished(5000))
+                rclone.kill();
+            rclone.waitForFinished(2000);
+        });
+        if (!QTest::qWaitFor([&] { return QStorageInfo(mount).fileSystemType() == "fuse.rclone" && QFileInfo::exists(socket); }, 8000))
+            QSKIP("rclone can't mount a folder here");
+        const int usual = FolderModel::s_rewatch;
+        const auto restore = qScopeGuard([&] { FolderModel::s_rewatch = usual; });
+        FolderModel::s_rewatch = 200;
+
+        const QString folder = mount + "/Downloads";
+        FolderModel model;
+        QSignalSpy loaded(&model, &FolderModel::loaded);
+        model.setPath(folder);
+        QVERIFY(loaded.wait(5000));
+        const auto shows = [&](const QString &name) {
+            for (int i = 0; i < model.count(); ++i)
+                if (model.get(i).value("name").toString() == name)
+                    return true;
+            return false;
+        };
+        QVERIFY(shows("old.txt"));
+        const auto forget = [&] {
+            QProcess rc;
+            rc.start("rclone", {"rc", "--unix-socket", socket, "vfs/forget"});
+            return rc.waitForFinished(5000) && rc.exitCode() == 0;
+        };
+        // What another device put there shows once rclone has forgotten.
+        write(dir.filePath("drive/Downloads/from-elsewhere.txt"), "x");
+        QVERIFY(forget());
+        QTRY_VERIFY_WITH_TIMEOUT(shows("from-elsewhere.txt"), 8000);
+        // And what's downloaded here, into the folder that replaced the one
+        // watched; twice over, as the folder watched again is replaced again.
+        for (const char *name : {"first.pdf", "second.pdf"}) {
+            QVERIFY(forget());
+            // The way a browser downloads: under another name, then renamed.
+            write(folder + "/Unconfirmed 1.crdownload", "x");
+            QVERIFY(QFile::rename(folder + "/Unconfirmed 1.crdownload", folder + "/" + name));
+            QTRY_VERIFY2_WITH_TIMEOUT(shows(name), name, 8000);
+            // (rclone forgets a folder only once what was written is saved.)
+            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(dir.filePath(QStringLiteral("drive/Downloads/") + name)), 15000);
+        }
+#endif
     }
 
     void folderModelStopsReadingWhatsBeenOvertaken()

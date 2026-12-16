@@ -1969,7 +1969,13 @@ private slots:
         const auto lie = [&](int sheet) {
             Lie l;
             QQuickItem *view = find(window->contentItem(), "PdfMultiPageView");
-            QQuickItem *page = view ? find(view, "PdfPageImage", sheet) : nullptr;
+            // The page as the table has it now: one it's put by for another
+            // use keeps the sheet it last showed.
+            QQuickItem *table = view ? find(view, "TableView") : nullptr;
+            QQuickItem *holder = nullptr;
+            if (table)
+                QMetaObject::invokeMethod(table, "itemAtCell", Q_RETURN_ARG(QQuickItem *, holder), Q_ARG(QPoint, QPoint(0, sheet)));
+            QQuickItem *page = holder ? find(holder, "PdfPageImage", sheet) : nullptr;
             if (!page || !previewer.property("sheets").toBool() || previewer.property("viewer").toString() != "pdf")
                 return l;
             const QRectF at(page->mapToItem(view, QPointF(0, 0)), QSizeF(page->width(), page->height()));

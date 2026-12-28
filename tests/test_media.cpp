@@ -1612,11 +1612,12 @@ private slots:
 
         Backend backend(dir.path());
         backend.describe({{"path", dir.filePath("project.tar")}, {"kind", "archive"}, {"mime", "application/x-tar"}});
-        QTRY_COMPARE(backend.details().value("text").toString(), names);
+        // A Mac may give "é" back as "e" and an accent: the names are what's tested.
+        QTRY_COMPARE(backend.details().value("text").toString().normalized(QString::NormalizationForm_C), names);
         Previewer previewer;
         previewer.start(dir.filePath("project.tar"), false, "name");
         QCOMPARE(previewer.viewer(), QString("archive"));
-        QTRY_COMPARE(previewer.text(), names);
+        QTRY_COMPARE(previewer.text().normalized(QString::NormalizationForm_C), names);
 
         // Past 500 names the rest aren't read.
         QDir(dir.path()).mkpath("many");

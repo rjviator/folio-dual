@@ -1222,6 +1222,15 @@ FolderModel::Entry FolderModel::entryFor(const QFileInfo &info, const QMimeDatab
 
 // What a search query asks for: a name containing some text, with one of
 // some extensions if it names them ("beach ext:jpg,png", "ext:pdf").
+// A name can hold "å" as one character or as "a" and a ring after it, as a
+// Mac stores it: either way it matches what's typed, which is the first.
+static QString composed(const QString &text) {
+    for (const QChar c : text)
+        if (c.unicode() >= 0x80)
+            return text.normalized(QString::NormalizationForm_C);
+    return text;
+}
+
 struct SearchFilter {
     QString text;
     QStringList extensions;
@@ -1243,7 +1252,7 @@ struct SearchFilter {
                 words << word;
             }
         }
-        text = words.join(QLatin1Char(' ')).trimmed();
+        text = composed(words.join(QLatin1Char(' ')).trimmed());
     }
 
     bool matchesName(const QString &name, bool isDir) const {
@@ -1254,7 +1263,7 @@ struct SearchFilter {
             if (dot < 0 || !extensions.contains(name.mid(dot + 1).toLower()))
                 return false;
         }
-        return name.contains(text, Qt::CaseInsensitive);
+        return composed(name).contains(text, Qt::CaseInsensitive);
     }
 };
 
@@ -1759,7 +1768,7 @@ QVector<FolderModel::Entry> FolderModel::listItems(const QVariantList &items, co
         const QVariantMap map = item.toMap();
         Entry e;
         e.name = map.value("name").toString();
-        if (!e.name.contains(query, Qt::CaseInsensitive))
+        if (!composed(e.name).contains(composed(query), Qt::CaseInsensitive))
             continue;
         e.path = map.value("path").toString();
         e.kind = QStringLiteral("item");

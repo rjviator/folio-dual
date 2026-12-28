@@ -236,8 +236,14 @@ private slots:
                 out << e.name;
             return out;
         };
-        QCOMPARE(names(QLocale("sv_SE")), QStringList({"zeta.txt", "åsa.txt"}));
-        QCOMPARE(names(QLocale("en_US")), QStringList({"åsa.txt", "zeta.txt"}));
+        // A Mac gives "å" back as "a" and a ring: the order is what's tested.
+        auto composed = [](QStringList list) {
+            for (QString &name : list)
+                name = name.normalized(QString::NormalizationForm_C);
+            return list;
+        };
+        QCOMPARE(composed(names(QLocale("sv_SE"))), QStringList({"zeta.txt", "åsa.txt"}));
+        QCOMPARE(composed(names(QLocale("en_US"))), QStringList({"åsa.txt", "zeta.txt"}));
     }
 
     void folderReportsMissingFolders()
@@ -311,6 +317,29 @@ private slots:
         QTRY_COMPARE(model.get(1).value("itemCount").toInt(), 0);
         QTRY_COMPARE(model.get(2).value("itemCount").toInt(), 2);
         QCOMPARE(model.get(0).value("itemCount").toInt(), -1);
+    }
+
+    void folderNarrowsToAccentsHoweverTheyAreStored()
+    {
+        // "å" typed is one character; a name may hold it as "a" and a ring,
+        // as a Mac does, or as one, as Linux usually does.
+        QTemporaryDir dir;
+        write(dir.filePath(QString::fromUtf8("a\u030Asa.txt")), "x");
+        write(dir.filePath(QString::fromUtf8("m\u00E5ne.txt")), "x");
+        write(dir.filePath("zeta.txt"), "x");
+
+        FolderModel model;
+        QSignalSpy loaded(&model, &FolderModel::loaded);
+        model.setPath(dir.path());
+        QVERIFY(loaded.wait(3000));
+        QCOMPARE(model.count(), 3);
+
+        model.setNarrow(QString::fromUtf8("\u00E5"));
+        QCOMPARE(model.count(), 2);
+        model.setNarrow(QString::fromUtf8("a\u030A"));
+        QCOMPARE(model.count(), 2);
+        model.setNarrow(QString::fromUtf8("\u00C5SA"));
+        QCOMPARE(model.count(), 1);
     }
 
     void folderNarrowsToWhatsTyped()

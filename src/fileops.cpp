@@ -310,6 +310,13 @@ static bool copyFile(const QString &from, const QString &to, FileOps::Job *job, 
         return false;
     bool kernel = true, ok = true;
     QByteArray buffer;
+#ifdef __APPLE__
+    // A Mac's poll never says a pipe has ended: once its writer has sent
+    // something, a read tells an ended one (0) from one still open (EAGAIN).
+    struct stat sourceStat {};
+    const bool pipe = ::fstat(source, &sourceStat) == 0 && S_ISFIFO(sourceStat.st_mode);
+    bool heard = false;
+#endif
     for (;;) {
         if (job && job->cancelled) {
             ok = false;
@@ -329,10 +336,31 @@ static bool copyFile(const QString &from, const QString &to, FileOps::Job *job, 
         } else {
             // Read only what's there: a pipe with no writer yet reads as ended, and a silent one would hold the copy out of Stop's reach.
             pollfd waiting{in.handle(), POLLIN, 0};
-            if (::poll(&waiting, 1, stopCheckMs) <= 0)
+            if (::poll(&waiting, 1, stopCheckMs) <= 0) {
+#ifdef __APPLE__
+                if (pipe && heard) {
+                    char probe;
+                    const ssize_t ended = ::read(in.handle(), &probe, 1);
+                    if (ended == 0)
+                        break;
+                    if (ended == 1) {
+                        if (!writeAll(out.handle(), &probe, 1)) {
+                            ok = false;
+                            break;
+                        }
+                        if (job)
+                            job->bytes += 1;
+                    }
+                }
+#endif
                 continue;
+            }
             buffer.resize(1 << 20);
             n = ::read(in.handle(), buffer.data(), buffer.size());
+#ifdef __APPLE__
+            if (n > 0)
+                heard = true;
+#endif
             if (n > 0 && !writeAll(out.handle(), buffer.constData(), n))
                 n = -1;
         }

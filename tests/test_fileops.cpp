@@ -1313,6 +1313,8 @@ private slots:
             int writer = -1;
             if (!QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }))
                 return false;
+            // A byte first: a Mac only sees a pipe end once it's been sent something.
+            (void)::write(writer, "x", 1);
             close(writer);
             return true;
         };
@@ -1364,6 +1366,8 @@ private slots:
             int writer = -1;
             if (!QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }))
                 return false;
+            // A byte first: a Mac only sees a pipe end once it's been sent something.
+            (void)::write(writer, "x", 1);
             close(writer);
             return true;
         };
@@ -1426,6 +1430,8 @@ private slots:
             int writer = -1;
             if (!QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }))
                 return false;
+            // A byte first: a Mac only sees a pipe end once it's been sent something.
+            (void)::write(writer, "x", 1);
             close(writer);
             return true;
         };

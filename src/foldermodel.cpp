@@ -1538,11 +1538,13 @@ static QVector<RecentBookmark> readRecentBookmarks(const QString &xbel, bool *op
                 if (url.isLocalFile()) {
                     // Fully decoded URLs can replace invalid percent-encoded
                     // bytes with U+FFFD, pointing Recents at another item.
+                    // Compared as UTF-8: a Mac's encodeName splits "é" in two,
+                    // so no accented name would ever match.
                     const QString host = url.host();
                     const QString path = url.path(QUrl::FullyDecoded);
                     const QByteArray raw = QByteArray::fromPercentEncoding(url.path(QUrl::FullyEncoded).toLatin1());
                     if ((host.isEmpty() || host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0)
-                        && path.startsWith(QLatin1Char('/')) && !raw.contains('\0') && QFile::encodeName(path) == raw)
+                        && path.startsWith(QLatin1Char('/')) && !raw.contains('\0') && path.toUtf8() == raw)
                         bookmarks.push_back({path, when});
                 }
             }

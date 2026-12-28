@@ -828,7 +828,11 @@ private slots:
         timer.restart();
         model.setPath(other.path());
         QVERIFY(loaded.wait(5000));
-        QVERIFY(timer.elapsed() < searching / 2);
+        // A search that's over in a few milliseconds (a Mac's, which looks at
+        // nothing that doesn't match) is quicker than going to another
+        // folder at all: there's nothing to time it against.
+        if (searching >= 100)
+            QVERIFY(timer.elapsed() < searching / 2);
     }
 
     void folderModelTellsCopiedFoldersApart()
@@ -1912,6 +1916,9 @@ private slots:
 
     void fileOpsKnowsTheTrashUnderADataHomeAsWritten()
     {
+#ifdef Q_OS_MACOS
+        QSKIP("A Mac's Trash is its own, not the one under the data home.");
+#endif
         // ~/.local/share/ is the same folder, and link/../data is where link
         // leads, not the folder beside link that cleaning the path names.
         QTemporaryDir data;
@@ -2126,6 +2133,7 @@ private slots:
         });
         QVERIFY(QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }));
         write(from.filePath("box/new.txt"), "new");
+        (void)::write(writer, "x", 1); // A Mac only sees a pipe end once it's been sent something.
         close(std::exchange(writer, -1));
         QCOMPARE(moved.result(), QStringList({"box"}));
         QVERIFY(QFile::exists(from.filePath("box/new.txt")));
@@ -2478,6 +2486,7 @@ private slots:
         });
         QVERIFY(QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }));
         write(trash + "/files/box/new.txt", "new");
+        (void)::write(writer, "x", 1); // A Mac only sees a pipe end once it's been sent something.
         close(std::exchange(writer, -1));
         QCOMPARE(restored.result(), QString());
         QCOMPARE(error, QString("Restored box, but couldn't remove it from the trash."));
@@ -2759,6 +2768,9 @@ private slots:
 
     void folderSkipsLossyNonUtf8FilenameAliases()
     {
+#ifdef Q_OS_MACOS
+        QSKIP("A Mac's drives refuse names that aren't UTF-8.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QByteArray raw = QFile::encodeName(dir.filePath("victim-")) + '\xff';
@@ -2807,6 +2819,9 @@ private slots:
 
     void folderSearchDoesNotDescendThroughFilenameAliases()
     {
+#ifdef Q_OS_MACOS
+        QSKIP("A Mac's drives refuse names that aren't UTF-8.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QByteArray raw = QFile::encodeName(dir.filePath("parent-")) + '\xff';
@@ -2826,6 +2841,9 @@ private slots:
 
     void folderPeekUsesOnlyExactPicturePaths()
     {
+#ifdef Q_OS_MACOS
+        QSKIP("A Mac's drives refuse names that aren't UTF-8.");
+#endif
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         const QByteArray raw = QFile::encodeName(dir.filePath("a-")) + "\xff.png";
@@ -3776,7 +3794,11 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return (writer = open(pipe.constData(), O_WRONLY | O_NONBLOCK)) >= 0; }));
 
         QObject scope;
-        QTimer::singleShot(300, &scope, [&] { close(std::exchange(writer, -1)); });
+        // A byte first: a Mac only sees a pipe end once it's been sent something.
+        QTimer::singleShot(300, &scope, [&] {
+            (void)::write(writer, "x", 1);
+            close(std::exchange(writer, -1));
+        });
         QCOMPARE(lastWindowClosed(), 0);
         QVERIFY(ops.busy().isEmpty());
         QVERIFY(QFileInfo::exists(to.filePath("pipe")));
@@ -6410,6 +6432,7 @@ private slots:
             QVERIFY2(ops.busy().startsWith(QStringLiteral("Copying 2 items:")), qPrintable(ops.busy()));
             QVERIFY2(ops.busy().contains(QStringLiteral(" of ")), qPrintable(ops.busy()));
 
+            (void)::write(writer, "x", 1); // A Mac only sees a pipe end once it's been sent something.
             close(std::exchange(writer, -1));
             QTRY_VERIFY(ops.busy().isEmpty());
             QCOMPARE(ops.progress(), qreal(-1));
@@ -6489,6 +6512,7 @@ private slots:
         QCOMPARE(failed.count(), 1);
         QCOMPARE(failed.last().first().toString(), QString("Try again once the work under way is done."));
 
+        (void)::write(writer, "x", 1); // A Mac only sees a pipe end once it's been sent something.
         close(std::exchange(writer, -1));
         QTRY_VERIFY(ops.busy().isEmpty());
         QVERIFY(QFile::exists(to.filePath("huge/data.bin")));

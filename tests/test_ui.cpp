@@ -3837,14 +3837,18 @@ private slots:
         QVERIFY2(flick->property("contentWidth").toReal() <= flick->width() + 0.5,
                  qPrintable(QString("horizontal overflow at 480x480: contentWidth=%1 width=%2")
                                 .arg(flick->property("contentWidth").toReal()).arg(flick->width())));
-        for (QQuickItem *desc : findDescriptions()) {
-            QQuickItem *row = desc->parentItem();
-            QVERIFY(row);
-            const QPointF rightEdge = row->mapToItem(card, QPointF(row->width(), 0));
-            QVERIFY2(rightEdge.x() <= card->width() + 0.5,
+        // A Mac's window takes the new size a moment later: the rows are
+        // given until then to lay out again.
+        const auto widestRow = [&] {
+            qreal right = 0;
+            for (QQuickItem *desc : findDescriptions())
+                if (QQuickItem *row = desc->parentItem())
+                    right = qMax(right, row->mapToItem(card, QPointF(row->width(), 0)).x());
+            return right;
+        };
+        QTRY_VERIFY2(widestRow() <= card->width() + 0.5,
                      qPrintable(QString("row overflows card at 480x480: right=%1 cardWidth=%2")
-                                    .arg(rightEdge.x()).arg(card->width())));
-        }
+                                    .arg(widestRow()).arg(card->width())));
         QVERIFY(flick->property("contentHeight").toReal() > flick->height());
         QTRY_VERIFY(thumb->isVisible());
 

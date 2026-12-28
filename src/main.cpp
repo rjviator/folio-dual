@@ -35,6 +35,7 @@ bool folioMacDockMenu(const QString &title, std::function<void()> newWindow);
 #include "kineticscroll.h"
 #include "places.h"
 #include "plugins.h"
+#include "officewarm.h"
 #include "previewer.h"
 #include "quicklookitem.h"
 #include "theme.h"
@@ -418,6 +419,12 @@ int main(int argc, char *argv[]) {
 #ifdef __APPLE__
     // New Window in the Dock's menu: one at home, on the desktop in use.
     folioMacDockMenu(QObject::tr("New Window"), [windows] { windows->open(QDir::homePath()); });
+#endif
+#ifndef __APPLE__
+    // Word, Excel and PowerPoint previews come from a LibreOffice kept
+    // running behind the file manager, so none waits for one to start.
+    // A Mac shows them with Quick Look instead.
+    OfficeWarm::instance()->keep();
 #endif
     // D-Bus activation already has a FileManager1 request waiting; let that
     // request open the first window instead of opening Home before it arrives.

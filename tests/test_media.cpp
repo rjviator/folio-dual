@@ -19,6 +19,7 @@
 #include <signal.h>
 #include <unistd.h>
 
+#include "officewarm.h"
 #include "previewer.h"
 
 class MediaTests : public FolioTestBase {
@@ -825,6 +826,258 @@ private slots:
         QTRY_VERIFY(!alive(orphan + ".pid"));
     }
 
+    // The file manager keeps one LibreOffice running and hands it each
+    // document, so none waits for an office to start; whatever goes wrong
+    // there, the document is still converted the slow way. A stand-in office
+    // and a stand-in for the Python bridge play both parts here.
+    void officeFilesAreHandedToTheOfficeKeptRunning()
+    {
+#ifndef __linux__
+        QSKIP("The office is kept running on Linux only.");
+#endif
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray oldPath = qgetenv("PATH");
+        const QByteArray oldCache = qgetenv("XDG_CACHE_HOME");
+        OfficeWarm *office = OfficeWarm::instance();
+        const int oldDocuments = OfficeWarm::s_maxDocuments, oldMegabytes = OfficeWarm::s_maxMegabytes,
+                  oldPatience = OfficeRender::s_patience;
+        const QString bin = dir.filePath("bin");
+        const auto offices = [&] {
+            QFile f(bin + "/offices");
+            return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().split('\n') : QByteArrayList();
+        };
+        const auto running = [](const QByteArray &pid) {
+            QFile s("/proc/" + pid + "/stat");
+            const QByteArray stat = s.open(QIODevice::ReadOnly) ? s.readAll() : QByteArray();
+            return !stat.isEmpty() && !stat.contains(") Z ");
+        };
+        const auto restore = qScopeGuard([&] {
+            office->stop();
+            // No stand-in office outlives the test, however it ends.
+            for (const QByteArray &pid : offices())
+                if (pid.toInt() > 0 && running(pid))
+                    ::kill(pid.toInt(), SIGKILL);
+            OfficeWarm::s_maxDocuments = oldDocuments;
+            OfficeWarm::s_maxMegabytes = oldMegabytes;
+            OfficeRender::s_patience = oldPatience;
+            qputenv("PATH", oldPath);
+            if (oldCache.isEmpty())
+                qunsetenv("XDG_CACHE_HOME");
+            else
+                qputenv("XDG_CACHE_HOME", oldCache);
+        });
+        qputenv("XDG_CACHE_HOME", dir.filePath("cache").toUtf8());
+        QVERIFY(QDir().mkpath(bin));
+        qputenv("PATH", bin.toUtf8() + ":" + oldPath);
+
+        // Started for one document, it converts it; started to listen, it stays.
+        write(bin + "/soffice", "#!/bin/sh\nexec \"${0%/*}/soffice.bin\" \"$@\"\n");
+        write(bin + "/soffice.bin", "#!/bin/sh\nhere=${0%/*}\ncase \" $* \" in *\" --convert-to \"*)\n"
+                                    "  [ -e \"$here/set-up\" ] || { touch \"$here/set-up\"; exit 81; }\n"
+                                    "  while [ $# -gt 1 ]; do [ \"$1\" = --outdir ] && out=$2; shift; done\n"
+                                    "  name=${1##*/}; printf '%%PDF-slow' > \"$out/${name%.*}.pdf\"; exit 0;;\nesac\n"
+                                    "echo $$ >> \"$here/offices\"\nexec sleep 300\n");
+        // python3 -I -c <bridge> <pipe> <wait> warm|convert <file> <pdf> <sheets>
+        write(bin + "/python3", "#!/bin/sh\nhere=${0%/*}\nshift 5\n[ \"$1\" = warm ] && exit 0\n"
+                                "echo \"${2##*/} $4\" >> \"$here/handed\"\n"
+                                "case \"$2\" in *.locked) exit 2;; *.gone) exit 3;; *.slow) exec sleep 300;; *.pause) sleep 0.4;; esac\n"
+                                "printf '%%PDF-fast' > \"$3\"\n");
+        for (const char *name : {"soffice", "soffice.bin", "python3"})
+            QVERIFY(QFile::setPermissions(bin + "/" + QLatin1String(name), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const auto made = [](const QString &pdf) {
+            QFile f(pdf);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+        };
+        const auto file = [&](const QString &name) {
+            write(dir.filePath(name), "x");
+            return dir.filePath(name);
+        };
+
+        OfficeRender render;
+        QSignalSpy done(&render, &OfficeRender::done);
+        // A preview or a chooser keeps no office: it starts one for the
+        // document. (A LibreOffice run for the first time only sets itself
+        // up, and is started again.)
+        QVERIFY(!office->ready());
+        render.render(file("first.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(QFile::exists(bin + "/set-up"));
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QVERIFY(offices().isEmpty());
+        done.clear();
+
+        // The file manager keeps one, and documents go to it.
+        office->keep(0);
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 1);
+        QCOMPARE(QByteArray::number(office->officePid()), offices().last());
+        render.render(file("second.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.at(0).at(1).toString(), OfficeRender::cachePath(dir.filePath("second.docx")));
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        QCOMPARE(QFileInfo(done.at(0).at(1).toString()).permissions() & (QFile::ReadGroup | QFile::ReadOther), QFile::Permissions());
+        done.clear();
+        // A spreadsheet is asked for a sheet to a page.
+        render.render(file("sums.xlsx"), {}, "xlsx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        QCOMPARE(made(bin + "/handed"), QByteArray("second.docx 0\nsums.xlsx 1\n"));
+        done.clear();
+        // Nothing but the PDFs is left in the cache.
+        QCOMPARE(QDir(OfficeRender::cacheDir()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), 3);
+        QCOMPARE(offices().size(), 1);
+
+        // One it can't show, as with a password, fails at once: no second try the slow way.
+        render.render(file("secret.locked"), "application/msword", "locked");
+        QTRY_COMPARE(done.count(), 1);
+        QVERIFY(done.at(0).at(1).toString().isEmpty());
+        QVERIFY(!done.at(0).at(2).toString().isEmpty());
+        QCOMPARE(offices().size(), 1);
+        done.clear();
+
+        // An office that isn't there to ask: the document is converted the
+        // slow way, and the office started afresh.
+        const QByteArray before = offices().last();
+        render.render(file("lost.gone"), "application/msword", "gone");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 2);
+        QTRY_VERIFY(!running(before));
+        QVERIFY(running(offices().last()));
+        done.clear();
+
+        // After enough documents it's started afresh: it gains memory over a long run.
+        OfficeWarm::s_maxDocuments = 2;
+        render.render(file("third.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(offices().size(), 2);
+        render.render(file("fourth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 2);
+        QCOMPARE(made(done.at(1).at(1).toString()), QByteArray("%PDF-fast"));
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 3);
+        QTRY_VERIFY(!running(offices().at(1)));
+        done.clear();
+        // And once it has grown too big.
+        OfficeWarm::s_maxDocuments = oldDocuments;
+        OfficeWarm::s_maxMegabytes = -1;
+        render.render(file("fifth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QTRY_VERIFY(office->ready());
+        QCOMPARE(offices().size(), 4);
+        OfficeWarm::s_maxMegabytes = oldMegabytes;
+        done.clear();
+
+        // A document stepped away from is finished all the same, and kept
+        // for coming back to; the one stepped to waits for the office to be
+        // free, which takes one at a time.
+        OfficeRender::s_patience = 20000;
+        const QString paused = file("long.pause");
+        render.render(paused, "application/msword", "pause");
+        QTRY_COMPARE(made(bin + "/handed").count("long.pause"), 1);
+        render.render(file("next.docx"), {}, "docx");
+        QCOMPARE(done.count(), 0);
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.at(0).at(0).toString(), dir.filePath("next.docx"));
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-fast"));
+        QCOMPARE(made(OfficeRender::cached(paused)), QByteArray("%PDF-fast"));
+        QCOMPARE(offices().size(), 4);
+        done.clear();
+
+        // One that holds the office up isn't waited for long: the next is
+        // converted the slow way, and the office is left to it.
+        OfficeRender::s_patience = 100;
+        render.render(file("huge.slow"), "application/msword", "slow");
+        QTRY_COMPARE(made(bin + "/handed").count("huge.slow"), 1);
+        render.render(file("sixth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        done.clear();
+        // And once it has been on it that long, the next isn't kept waiting at all.
+        QTest::qWait(150);
+        render.render(file("eighth.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QCOMPARE(offices().size(), 4);
+        QVERIFY(office->ready());
+        QVERIFY(running(offices().last()));
+        done.clear();
+
+        // It ends with the app.
+        const QByteArray last = offices().last();
+        QVERIFY(running(last));
+        office->stop();
+        QTRY_VERIFY(!running(last));
+        QVERIFY(!office->ready());
+        render.render(file("seventh.docx"), {}, "docx");
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(made(done.at(0).at(1).toString()), QByteArray("%PDF-slow"));
+        QCOMPARE(offices().size(), 4);
+    }
+
+    // The real LibreOffice, where there is one with its Python bridge: kept
+    // running, it makes a spreadsheet's PDF, and refuses what isn't there.
+    void officeKeptRunningRendersWithTheRealLibreOffice()
+    {
+#ifndef __linux__
+        QSKIP("The office is kept running on Linux only.");
+#endif
+        const QString soffice = QStandardPaths::findExecutable("soffice");
+        if (soffice.isEmpty() || !QFileInfo(QFileInfo(QFileInfo(soffice).canonicalFilePath()).absolutePath() + "/soffice.bin").isExecutable()
+            || QProcess::execute("python3", {"-I", "-c", "import uno"}) != 0)
+            QSKIP("Needs LibreOffice and its Python bridge.");
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray oldCache = qgetenv("XDG_CACHE_HOME");
+        OfficeWarm *office = OfficeWarm::instance();
+        const auto restore = qScopeGuard([&] {
+            office->stop();
+            if (oldCache.isEmpty())
+                qunsetenv("XDG_CACHE_HOME");
+            else
+                qputenv("XDG_CACHE_HOME", oldCache);
+        });
+        qputenv("XDG_CACHE_HOME", dir.filePath("cache").toUtf8());
+        const QString sheet = dir.filePath("two sheets #1.fods");
+        write(sheet, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                     "<office:document xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\""
+                     " xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\""
+                     " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" office:version=\"1.2\""
+                     " office:mimetype=\"application/vnd.oasis.opendocument.spreadsheet\"><office:body><office:spreadsheet>"
+                     "<table:table table:name=\"First\"><table:table-row><table:table-cell office:value-type=\"string\">"
+                     "<text:p>one</text:p></table:table-cell></table:table-row></table:table>"
+                     "<table:table table:name=\"Second\"><table:table-row><table:table-cell office:value-type=\"string\">"
+                     "<text:p>two</text:p></table:table-cell></table:table-row></table:table>"
+                     "</office:spreadsheet></office:body></office:document>\n");
+
+        // A profile's first run takes its time.
+        office->keep(0);
+        QTRY_VERIFY_WITH_TIMEOUT(office->ready(), 120000);
+        const qint64 pid = office->officePid();
+        QVERIFY(pid > 0);
+        OfficeRender render;
+        QSignalSpy done(&render, &OfficeRender::done);
+        render.render(sheet, {}, "fods");
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 60000);
+        const QString pdf = done.at(0).at(1).toString();
+        QCOMPARE(pdf, OfficeRender::cachePath(sheet));
+        QFile made(pdf);
+        QVERIFY(made.open(QIODevice::ReadOnly));
+        QVERIFY(made.readAll().startsWith("%PDF-"));
+        done.clear();
+        // What can't be opened is refused, by the same office.
+        render.render(dir.filePath("missing.docx"), {}, "docx");
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 60000);
+        QVERIFY(done.at(0).at(1).toString().isEmpty());
+        QVERIFY(!done.at(0).at(2).toString().isEmpty());
+        QCOMPARE(office->officePid(), pid);
+        office->stop();
+        // It ends with the app.
+        QTRY_VERIFY(!QFileInfo::exists(QStringLiteral("/proc/%1").arg(pid)));
+    }
+
     void previewerReadsTextButNotBinaries()
     {
         QTemporaryDir dir;
@@ -1540,6 +1793,215 @@ private slots:
         QTRY_COMPARE(pages(), 1);
         QMetaObject::invokeMethod(window.get(), "upDown", Q_ARG(QVariant, 1));
         QCOMPARE(steps(), 1);
+    }
+
+    // Stepping from PDF to PDF, as from one spreadsheet's pages to the
+    // next's: the pages left behind are destroyed and collected, which the
+    // viewer has to outlive; and a sheet wider than the window, shrunk to
+    // fit it, has to end up in the window, not off to one side of it.
+    void previewStepsBetweenPdfsAndKeepsWideSheetsInView()
+    {
+        QTemporaryDir dir;
+        const auto writePdf = [&](const QString &name, const QList<QSizeF> &pages) {
+            QPdfWriter pdf(dir.filePath(name));
+            pdf.setResolution(72);
+            pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+            pdf.setPageSize(QPageSize(pages.first(), QPageSize::Point));
+            QPainter painter(&pdf);
+            for (int i = 0; i < pages.size(); ++i) {
+                if (i > 0) {
+                    pdf.setPageSize(QPageSize(pages.at(i), QPageSize::Point));
+                    pdf.newPage();
+                }
+                painter.drawText(QRect(10, 10, 200, 40), Qt::AlignLeft, QStringLiteral("page %1").arg(i + 1));
+            }
+        };
+        writePdf("a-letter.pdf", {QSizeF(612, 792), QSizeF(612, 792), QSizeF(612, 792)});
+        writePdf("b-wide.pdf", {QSizeF(4500, 1600), QSizeF(300, 200)});
+        writePdf("c-wider.pdf", {QSizeF(6000, 500), QSizeF(2500, 1400), QSizeF(300, 200)});
+
+        Previewer previewer([](const QString &) -> QString { return {}; });
+        previewer.start(dir.filePath("a-letter.pdf"), false, "name");
+        Theme theme(dir.filePath("theme"));
+        Thumbnails thumbnails(dir.filePath("cache"), {dir.filePath("none")});
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("translator", QVariantMap{{"language", "en"}});
+        engine.rootContext()->setContextProperty("previewer", &previewer);
+        engine.addImageProvider("thumb", new ThumbnailProvider(&thumbnails));
+        QQmlComponent pdf(&engine);
+        pdf.setData("import QtQuick.Pdf\nPdfDocument {}\n", QUrl());
+        if (pdf.isError())
+            QSKIP("Qt PDF isn't installed");
+        QQmlComponent component(&engine, QUrl("qrc:/FolioUI/PreviewWindow.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window);
+        window->resize(900, 700);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        const auto find = [&](QQuickItem *from, const char *name) {
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+                if (!item || found)
+                    return;
+                if (QByteArray(item->metaObject()->className()).contains(name)) {
+                    found = item;
+                    return;
+                }
+                for (QQuickItem *child : item->childItems())
+                    walk(child);
+            };
+            walk(from);
+            return found;
+        };
+        // The pages' column is no wider than the view (and its scroll bar)
+        // once the document is in: nothing is laid out beside it.
+        const auto inView = [&] {
+            QQuickItem *view = find(window->contentItem(), "PdfMultiPageView");
+            QQuickItem *table = view ? find(view, "QQuickTableView") : nullptr;
+            return table && table->property("rows").toInt() > 0 && view->property("renderScale").toDouble() < 0.9
+                && table->property("contentWidth").toDouble() <= view->width() + 24;
+        };
+        for (int round = 0; round < 4; ++round) {
+            for (const char *wide : {"b-wide.pdf", "c-wider.pdf"}) {
+                previewer.show(dir.filePath(wide));
+                QTRY_VERIFY2(inView(), wide);
+                QMetaObject::invokeMethod(window->property("view").value<QObject *>(), "page", Q_ARG(QVariant, 1));
+                engine.collectGarbage();
+                QTest::qWait(40);
+            }
+            previewer.show(dir.filePath("a-letter.pdf"));
+            QTest::qWait(80);
+            QMetaObject::invokeMethod(window->property("view").value<QObject *>(), "page", Q_ARG(QVariant, 1));
+            engine.collectGarbage();
+            QTest::qWait(40);
+        }
+    }
+
+    // A spreadsheet's sheets each get a size of their own: one that fits the
+    // window with a little shrinking is shrunk to fit; a big one is shown at
+    // its own size from its top left corner instead of too small to read;
+    // a small one is enlarged, to twice its size at most, in the middle. A
+    // stand-in soffice hands over PDFs made here.
+    void previewShowsBigSheetsAtAReadableSize()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray oldPath = qgetenv("PATH");
+        const QByteArray oldCache = qgetenv("XDG_CACHE_HOME");
+        const auto restore = qScopeGuard([&] {
+            qputenv("PATH", oldPath);
+            if (oldCache.isEmpty())
+                qunsetenv("XDG_CACHE_HOME");
+            else
+                qputenv("XDG_CACHE_HOME", oldCache);
+        });
+        qputenv("XDG_CACHE_HOME", dir.filePath("cache").toUtf8());
+        QVERIFY(QDir().mkpath(dir.filePath("bin")));
+        QVERIFY(QDir().mkpath(dir.filePath("made")));
+        // soffice ... --outdir <dir> <file>: the PDF made here for that file.
+        write(dir.filePath("bin/soffice"), QByteArray("#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = --outdir ] && out=$2; shift; done\n"
+                                                      "name=${1##*/}\ncp \"") + dir.filePath("made").toUtf8() + "/${name%.*}.pdf\" \"$out/${name%.*}.pdf\"\n");
+        QVERIFY(QFile::setPermissions(dir.filePath("bin/soffice"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        qputenv("PATH", dir.filePath("bin").toUtf8() + ":" + oldPath);
+        const auto workbook = [&](const QString &name, const QList<QSizeF> &sheets) {
+            QPdfWriter pdf(dir.filePath("made/" + name + ".pdf"));
+            pdf.setResolution(72);
+            pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+            pdf.setPageSize(QPageSize(sheets.first(), QPageSize::Point));
+            QPainter painter(&pdf);
+            for (int i = 0; i < sheets.size(); ++i) {
+                if (i > 0) {
+                    pdf.setPageSize(QPageSize(sheets.at(i), QPageSize::Point));
+                    pdf.newPage();
+                }
+                painter.drawText(QRect(10, 10, 200, 40), Qt::AlignLeft, QStringLiteral("sheet %1").arg(i + 1));
+            }
+            write(dir.filePath(name + ".xlsx"), "x");
+            return dir.filePath(name + ".xlsx");
+        };
+        const QString big = workbook("big", {QSizeF(4500, 1600), QSizeF(300, 200)});
+        const QString snug = workbook("snug", {QSizeF(1000, 800)});
+
+        Previewer previewer([](const QString &) -> QString { return {}; });
+        previewer.start(big, false, "name");
+        Theme theme(dir.filePath("theme"));
+        Thumbnails thumbnails(dir.filePath("thumbs"), {dir.filePath("none")});
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("translator", QVariantMap{{"language", "en"}});
+        engine.rootContext()->setContextProperty("previewer", &previewer);
+        engine.addImageProvider("thumb", new ThumbnailProvider(&thumbnails));
+        QQmlComponent pdf(&engine);
+        pdf.setData("import QtQuick.Pdf\nPdfDocument {}\n", QUrl());
+        if (pdf.isError())
+            QSKIP("Qt PDF isn't installed");
+        QQmlComponent component(&engine, QUrl("qrc:/FolioUI/PreviewWindow.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(window);
+        window->resize(900, 700);
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        const auto find = [&](QQuickItem *from, const char *name, int frame = -1) {
+            QQuickItem *found = nullptr;
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+                if (!item || found)
+                    return;
+                if (QByteArray(item->metaObject()->className()).contains(name)
+                    && (frame < 0 || item->property("currentFrame").toInt() == frame)) {
+                    found = item;
+                    return;
+                }
+                for (QQuickItem *child : item->childItems())
+                    walk(child);
+            };
+            walk(from);
+            return found;
+        };
+        // Where a sheet's page lies across the view, and at what scale.
+        struct Lie { double scale = 0, left = 0, right = 0, top = 0, width = 0; bool there = false; };
+        const auto lie = [&](int sheet) {
+            Lie l;
+            QQuickItem *view = find(window->contentItem(), "PdfMultiPageView");
+            // The page as the table has it now: one it's put by for another
+            // use keeps the sheet it last showed.
+            QQuickItem *table = view ? find(view, "TableView") : nullptr;
+            QQuickItem *holder = nullptr;
+            if (table)
+                QMetaObject::invokeMethod(table, "itemAtCell", Q_RETURN_ARG(QQuickItem *, holder), Q_ARG(QPoint, QPoint(0, sheet)));
+            QQuickItem *page = holder ? find(holder, "PdfPageImage", sheet) : nullptr;
+            if (!page || !previewer.property("sheets").toBool() || previewer.property("viewer").toString() != "pdf")
+                return l;
+            const QRectF at(page->mapToItem(view, QPointF(0, 0)), QSizeF(page->width(), page->height()));
+            l = {view->property("renderScale").toDouble(), at.left(), at.right(), at.top(), view->width(), true};
+            return l;
+        };
+        Lie l;
+        // The big sheet: its own size, its top left corner in the corner.
+        QTRY_VERIFY2((l = lie(0)).there && qAbs(l.scale - 1) < 0.01 && l.left >= 0 && l.left < 40 && l.top >= 0 && l.top < 40,
+                     qPrintable(QStringLiteral("scale %1 left %2 top %3").arg(l.scale).arg(l.left).arg(l.top)));
+        QTest::qWait(150);
+        // The small one: twice its size, in the middle. (The last sheet, and
+        // short: it's as far up as the end of the pages lets it be.)
+        QObject *viewer = window->property("view").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(viewer, "page", Q_ARG(QVariant, 1)));
+        QTRY_VERIFY2((l = lie(1)).there && qAbs(l.scale - 2) < 0.01 && qAbs((l.left + l.right) / 2 - l.width / 2) < 20 && l.top >= 0 && l.top < 300,
+                     qPrintable(QStringLiteral("scale %1 left %2 right %3 top %4 of %5").arg(l.scale).arg(l.left).arg(l.right).arg(l.top).arg(l.width)));
+        // And back.
+        viewer = window->property("view").value<QObject *>();
+        QVERIFY(QMetaObject::invokeMethod(viewer, "page", Q_ARG(QVariant, -1)));
+        QTRY_VERIFY2((l = lie(0)).there && qAbs(l.scale - 1) < 0.01 && l.left >= 0 && l.left < 40 && l.top >= 0 && l.top < 40,
+                     qPrintable(QStringLiteral("scale %1 left %2 top %3").arg(l.scale).arg(l.left).arg(l.top)));
+        // One that needs only a little shrinking is shrunk to fit, all of it across the view.
+        previewer.show(snug);
+        QTRY_VERIFY2((l = lie(0)).there && l.scale > 0.75 && l.scale < 0.95 && l.left >= 0 && l.right <= l.width,
+                     qPrintable(QStringLiteral("scale %1 left %2 right %3 of %4").arg(l.scale).arg(l.left).arg(l.right).arg(l.width)));
     }
 
     void previewCopiesSelectedPdfTextFromNonCenterPage()

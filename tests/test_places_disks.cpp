@@ -228,6 +228,9 @@ private slots:
         QTemporaryDir home;
         for (const char *dir : {"Work", "work", "go", "omarchy"})
             QDir(home.path()).mkpath(dir);
+        // A Mac's drive takes "Work" and "work" for the same folder.
+        if (QDir(home.path()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size() < 4)
+            QSKIP("This drive doesn't tell names apart by case.");
         auto names = [](const Places &p) {
             QStringList list;
             for (const auto &v : p.places()) list << v.toMap().value("name").toString();

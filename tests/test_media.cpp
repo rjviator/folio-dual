@@ -22,6 +22,11 @@
 #include "officewarm.h"
 #include "previewer.h"
 
+// Where true and false are: /bin on Linux, /usr/bin on a Mac.
+static QByteArray program(const char *name) {
+    return QFile::encodeName(QStandardPaths::findExecutable(QString::fromLatin1(name)));
+}
+
 class MediaTests : public FolioTestBase {
     Q_OBJECT
 
@@ -228,7 +233,7 @@ private slots:
         // What failed is remembered with the round it failed in, and one
         // remembered from before a fix (files on other machines) is tried
         // again.
-        write(dir.filePath("broken.thumbnailer"), "[Thumbnailer Entry]\nExec=/bin/false %o\nMimeType=image/x-broken;\n");
+        write(dir.filePath("broken.thumbnailer"), "[Thumbnailer Entry]\nExec=" + program("false") + " %o\nMimeType=image/x-broken;\n");
         Thumbnails withBroken(dir.filePath("cache"), {dir.path()});
         write(dir.filePath("never.broken"), "x");
         QVERIFY(withBroken.load(dir.filePath("never.broken"), "image/x-broken", 128).isNull());
@@ -376,9 +381,9 @@ private slots:
         // unbounded buffering or pipe deadlock) and large writes succeed.
         write(fakePdftoppm,
               "#!/bin/sh\n"
-              "fd0=$(readlink /proc/$$/fd/0)\n"
-              "fd1=$(readlink /proc/$$/fd/1)\n"
-              "fd2=$(readlink /proc/$$/fd/2)\n"
+              "if [ /dev/fd/0 -ef /dev/null ]; then fd0=/dev/null; else fd0=other; fi\n"
+              "if [ /dev/fd/1 -ef /dev/null ]; then fd1=/dev/null; else fd1=other; fi\n"
+              "if [ /dev/fd/2 -ef /dev/null ]; then fd2=/dev/null; else fd2=other; fi\n"
               "printf '%s\\n%s\\n%s\\n' \"$fd0\" \"$fd1\" \"$fd2\" > \"" + fdsFile.toUtf8() + "\"\n"
               "head -c 131072 /dev/zero | tr '\\0' 'e' >&2\n"
               "head -c 131072 /dev/zero | tr '\\0' 'o'\n"
@@ -446,8 +451,8 @@ private slots:
         write(dir.filePath("user/comics.thumbnailer"),
               "[Thumbnailer Entry]\nExec=/bin/cp \"" + dir.filePath("page.png").toUtf8() + "\" %o\n"
               "MimeType=application/x-cbz;image/x-icon;application/x-nothing-here;application/x-cbr;\n");
-        write(dir.filePath("user/rar.thumbnailer"), "[Thumbnailer Entry]\nExec=/bin/true %i\nMimeType=application/vnd.comicbook-rar;\n");
-        write(dir.filePath("system/icons.thumbnailer"), "[Thumbnailer Entry]\nExec=/bin/false %i\nMimeType=image/vnd.microsoft.icon;\n");
+        write(dir.filePath("user/rar.thumbnailer"), "[Thumbnailer Entry]\nExec=" + program("true") + " %i\nMimeType=application/vnd.comicbook-rar;\n");
+        write(dir.filePath("system/icons.thumbnailer"), "[Thumbnailer Entry]\nExec=" + program("false") + " %i\nMimeType=image/vnd.microsoft.icon;\n");
         Thumbnails thumbnails(dir.filePath("cache"), {dir.filePath("system"), dir.filePath("user")});
 
         write(dir.filePath("issue.cbz"), "not really a zip");
@@ -457,7 +462,7 @@ private slots:
         QVERIFY(thumbnails.thumbnailerFor("image/vnd.microsoft.icon").startsWith("/bin/cp"));
         // Within one directory the file that names the type itself wins, whichever file is read first.
         QCOMPARE(QMimeDatabase().mimeTypeForName("application/x-cbr").name(), QString("application/vnd.comicbook-rar"));
-        QVERIFY(thumbnails.thumbnailerFor("application/vnd.comicbook-rar").startsWith("/bin/true"));
+        QVERIFY(thumbnails.thumbnailerFor("application/vnd.comicbook-rar").startsWith(QString::fromLocal8Bit(program("true"))));
         // A type the MIME database doesn't know is matched by the name the file gives, and by no other.
         QVERIFY(thumbnails.thumbnailerFor("application/x-nothing-here").startsWith("/bin/cp"));
         QVERIFY(thumbnails.thumbnailerFor("").isEmpty());
@@ -715,13 +720,14 @@ private slots:
         QVERIFY(OfficeRender::cached(doc).isEmpty());
         QVERIFY(OfficeRender::cachePath(doc).startsWith(dir.filePath("cache/folio-dual/office/")));
 
-        // Without LibreOffice, it says so.
+        // Without LibreOffice, it says so (a Mac asks Quick Look first, which
+        // answers a moment later and can't make one of this either).
         QVERIFY(QDir().mkpath(dir.filePath("bin")));
         qputenv("PATH", dir.filePath("bin").toUtf8());
         OfficeRender render;
         QSignalSpy done(&render, &OfficeRender::done);
         render.render(doc, {}, "docx");
-        QCOMPARE(done.count(), 1);
+        QTRY_COMPARE(done.count(), 1);
         QVERIFY(done.at(0).at(1).toString().isEmpty());
         QVERIFY(!done.at(0).at(2).toString().isEmpty());
         done.clear();
@@ -786,8 +792,14 @@ private slots:
             QFile f(file);
             if (!f.open(QIODevice::ReadOnly))
                 return false;
+#ifdef Q_OS_LINUX
             const QByteArray stat = [&] { QFile s("/proc/" + f.readAll().trimmed() + "/stat"); return s.open(QIODevice::ReadOnly) ? s.readAll() : QByteArray(); }();
             return !stat.isEmpty() && !stat.contains(") Z ");
+#else
+            // No /proc on a Mac: launchd takes what's orphaned and reaps it.
+            const pid_t pid = f.readAll().trimmed().toInt();
+            return pid > 0 && ::kill(pid, 0) == 0;
+#endif
         };
         const QString slow = dir.filePath("slow.docx");
         write(slow, "x");
@@ -797,6 +809,9 @@ private slots:
         QTRY_VERIFY(!alive(slow + ".pid"));
         QCOMPARE(done.count(), 0);
 
+#ifdef Q_OS_LINUX
+        // Linux ends the converter with a preview killed outright; a Mac has
+        // no such signal, and shows these with Quick Look instead.
         const QString orphan = dir.filePath("orphan.docx");
         write(orphan, "x");
         const pid_t child = ::fork();
@@ -824,6 +839,7 @@ private slots:
         ::kill(child, SIGKILL);
         ::waitpid(child, nullptr, 0);
         QTRY_VERIFY(!alive(orphan + ".pid"));
+#endif
     }
 
     // The file manager keeps one LibreOffice running and hands it each
@@ -1684,8 +1700,8 @@ private slots:
         const QString noisyTar = noisyBin + "/bsdtar";
         write(noisyTar,
               "#!/bin/sh\n"
-              "fd0=$(readlink /proc/$$/fd/0)\n"
-              "fd2=$(readlink /proc/$$/fd/2)\n"
+              "if [ /dev/fd/0 -ef /dev/null ]; then fd0=/dev/null; else fd0=other; fi\n"
+              "if [ /dev/fd/2 -ef /dev/null ]; then fd2=/dev/null; else fd2=other; fi\n"
               "printf '%s\\n%s\\n' \"$fd0\" \"$fd2\" > \"" + fdsFile.toUtf8() + "\"\n"
               "printf '%s\\n' \"$@\" > \"" + argsFile.toUtf8() + "\"\n"
               "head -c 131072 /dev/zero | tr '\\0' 'w' >&2\n"

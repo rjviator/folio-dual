@@ -3159,9 +3159,15 @@ void FileOps::setDefaultApp(const QString &path, const QString &appId) {
 }
 
 void FileOps::openTerminal(const QString &folder) {
+#ifdef Q_OS_MACOS
+    // Terminal opens a window in a folder it is handed.
+    if (!QProcess::startDetached("/usr/bin/open", {"-a", "Terminal", folder}, folder))
+        emit failed(tr("Couldn't start Terminal."));
+#else
     // xdg-terminal-exec starts the terminal Omarchy is set up with.
     if (!QProcess::startDetached("xdg-terminal-exec", {"--dir=" + folder}, folder))
         emit failed(tr("Couldn't start a terminal: xdg-terminal-exec isn't installed."));
+#endif
 }
 
 QVariantMap FileOps::driveAt(const QString &root) const {

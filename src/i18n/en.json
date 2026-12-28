@@ -585,5 +585,6 @@
   "Only what's there can be pinned.": "Only what's there can be pinned.",
   "New Window": "New Window",
   "Applications": "Applications",
-  "Application": "Application"
+  "Application": "Application",
+  "Couldn't start Terminal.": "Couldn't start Terminal."
 }

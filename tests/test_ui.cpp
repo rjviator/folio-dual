@@ -589,6 +589,80 @@ private slots:
         QVERIFY(!QFile::exists(emptyPath + "/notes.txt"));
     }
 
+    // A wide list says what each file is, as Finder's Kind does; its heading
+    // sorts by kind. A narrower one drops the kind before the date and size.
+    void listShowsEachFilesKindWhenWide()
+    {
+        QTemporaryDir home;
+        write(home.filePath("report.pdf"), "%PDF-1.4\n");
+        QDir(home.path()).mkpath("Stuff");
+        Backend backend(home.path());
+        Theme theme(home.filePath("theme"));
+        FileOps fileOps;
+        Translator translator(home.filePath("language"), sourceFolder() + "/i18n");
+        std::unique_ptr<QQmlPropertyMap> plugins(QQmlPropertyMap::create());
+        plugins->insert("views", QVariantMap{});
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("fileOps", &fileOps);
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("plugins", plugins.get());
+        backend.navigate(home.path());
+        backend.chooseSort("name");
+        QTRY_COMPARE(backend.folder()->count(), 2);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            Window {
+                width: 900; height: 320; visible: true
+                Column {
+                    anchors.fill: parent
+                    ListHeader { objectName: "header"; width: parent.width; target: backend }
+                    FolderList { id: list; objectName: "list"; width: parent.width; height: 280 }
+                }
+            }
+        )", QUrl::fromLocalFile(sourceFolder() + "/KindColumnTest.qml"));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(root.get());
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto *list = root->findChild<QQuickItem *>("list");
+        auto *header = root->findChild<QQuickItem *>("header");
+        QVERIFY(list && header);
+        const auto row = [&](int index) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+            return item;
+        };
+        const auto shown = [](QQuickItem *item) {
+            QStringList texts;
+            const auto children = item->findChildren<QQuickItem *>();
+            for (QQuickItem *child : children)
+                if (child->isVisible() && child->property("text").isValid())
+                    texts << child->property("text").toString();
+            return texts;
+        };
+        QTRY_VERIFY(row(0) && row(1));
+        QQuickItem *pdf = row(0)->property("isDir").toBool() ? row(1) : row(0);
+        QQuickItem *folder = pdf == row(0) ? row(1) : row(0);
+        QTRY_VERIFY(pdf->property("showKind").toBool());
+        QVERIFY2(shown(pdf).contains(QMimeDatabase().mimeTypeForName("application/pdf").comment()),
+                 qPrintable(shown(pdf).join(" | ")));
+        QVERIFY2(shown(folder).contains("Folder"), qPrintable(shown(folder).join(" | ")));
+        auto *heading = header->findChild<QQuickItem *>("headingKind");
+        QVERIFY(heading && heading->isVisible());
+
+        QTest::mouseClick(window, Qt::LeftButton, {}, heading->mapToScene(QPointF(8, heading->height() / 2)).toPoint());
+        QTRY_COMPARE(backend.folder()->sortMode(), QStringLiteral("kind"));
+
+        // Sorting rebuilds the rows.
+        window->setWidth(560);
+        QTRY_VERIFY(row(0) && !row(0)->property("showKind").toBool());
+        QVERIFY(!heading->isVisible());
+        QVERIFY(row(0)->property("showDate").toBool());
+    }
+
     // The list gives the rows it scrolls out to the files it scrolls in.
     // One that lands under a still pointer is still hovered, so it takes a
     // new picture for dragging there rather than keep its last file's.

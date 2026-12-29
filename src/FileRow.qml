@@ -54,10 +54,12 @@ Item {
     readonly property int leadingWidth: leadingInset + (row.tree ? Math.round(18 * theme.textScale) + 4 : 0) + row.picture + 12
     readonly property int minWidthForSize: leadingWidth + 120 + (12 + metaWidth) + 14
     readonly property int minWidthForDate: minWidthForSize + (24 + metaWidth)
+    readonly property int kindWidth: Math.round(140 * theme.textScale)
+    readonly property int minWidthForKind: minWidthForDate + (24 + kindWidth)
 
-    // The name always gets room: in a narrow window the date goes first,
-    // then the size. (The icon says what kind a file is; there's no column
-    // for it.)
+    // The name always gets room: in a narrow window the kind goes first,
+    // then the date, then the size.
+    readonly property bool showKind: detailed && width >= Math.max(Math.round(640 * theme.textScale), minWidthForKind)
     readonly property bool showDate: detailed && width >= Math.max(Math.round(480 * theme.textScale), minWidthForDate)
     readonly property bool showSize: detailed && width >= Math.max(Math.round(380 * theme.textScale), minWidthForSize)
 
@@ -198,6 +200,22 @@ Item {
             text: {
                 translator.language // Re-read when the language (and so the default locale) changes.
                 return row.kind === "item" ? row.extension : row.isDir ? Format.count(row.itemCount) : Format.size(row.size)
+            }
+            color: theme.secondaryForeground
+            size: 12
+            elide: Text.ElideRight
+        }
+        // What the file is, in words ("PDF document"), as Finder's Kind.
+        FolioText {
+            visible: row.showKind
+            Layout.preferredWidth: row.kindWidth
+            Layout.leftMargin: 12
+            horizontalAlignment: Text.AlignLeft
+            text: {
+                if (!row.showKind)
+                    return ""
+                translator.language // Re-read when the language changes.
+                return row.isDir ? qsTr("Folder") : backend.typeName(row.mime)
             }
             color: theme.secondaryForeground
             size: 12

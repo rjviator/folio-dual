@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 
 // Folio Dual: the list's headings, over its columns. A click sorts by one:
-// the name, the size (biggest first), or the date, which a second click
-// turns from newest first to oldest first.
+// the name, the size (biggest first), the kind, or the date, which a second
+// click turns from newest first to oldest first.
 Item {
     id: header
 
@@ -19,6 +19,9 @@ Item {
     readonly property int leadingWidth: (tree ? 4 + Math.round(18 * theme.textScale) + 4 : 14) + picture + 12
     readonly property int minWidthForSize: leadingWidth + 120 + (12 + metaWidth) + 14
     readonly property int minWidthForDate: minWidthForSize + (24 + metaWidth)
+    readonly property int kindWidth: Math.round(140 * theme.textScale)
+    readonly property int minWidthForKind: minWidthForDate + (24 + kindWidth)
+    readonly property bool showKind: width >= Math.max(Math.round(640 * theme.textScale), minWidthForKind)
     readonly property bool showDate: width >= Math.max(Math.round(480 * theme.textScale), minWidthForDate)
     readonly property bool showSize: width >= Math.max(Math.round(380 * theme.textScale), minWidthForSize)
 
@@ -91,6 +94,17 @@ Item {
             alignRight: true
             label: qsTr("Size")
             modes: ["size"]
+        }
+        Heading {
+            objectName: "headingKind"
+            Layout.fillHeight: true
+            mode: header.mode
+            target: header.target
+            visible: header.showKind
+            Layout.preferredWidth: header.kindWidth
+            Layout.leftMargin: 12
+            label: qsTr("Kind")
+            modes: ["kind"]
         }
         Heading {
             objectName: "headingModified"

@@ -22,9 +22,13 @@ Item {
     // pane's folder in split view so the right pane reads its own selection.
     function startItem(path, selected, picture, hotSpot, folder) {
         const sourceFolder = folder || backend.folder
-        start(fileOps.uriList(selected && sourceFolder && sourceFolder.selectedCount > 1
-                              ? sourceFolder.selectedPaths() : [path]),
-              picture, hotSpot)
+        const paths = selected && sourceFolder && sourceFolder.selectedCount > 1
+                      ? sourceFolder.selectedPaths() : [path]
+        // On a Mac the system carries the drag, so that Messages, Mail and
+        // other sandboxed apps may open what's dropped on them.
+        if (Qt.platform.os === "osx" && fileOps.dragNatively(paths, source.Window.window))
+            return
+        start(fileOps.uriList(paths), picture, hotSpot)
     }
 
     // Dragged, a file is one for the sidebar, a folder or another app.

@@ -16,6 +16,7 @@
 #include <optional>
 
 class QMimeData;
+class QWindow;
 
 // What can be done to files: the clipboard (copy, cut, paste, and yanking
 // paths as text), trash, rename, new folder, and opening with another app.
@@ -138,6 +139,10 @@ public:
     // path may hold but a URI can't (a "#" or "?" in a name).
     Q_INVOKABLE QString uriList(const QStringList &paths) const;
     Q_INVOKABLE QStringList localPaths(const QList<QUrl> &urls) const;
+    // On a Mac, drags the files out of `window` the system's own way, so
+    // sandboxed apps (Messages, Mail) can take them; false elsewhere, or if
+    // it couldn't start, and the caller drags them through Qt.
+    Q_INVOKABLE bool dragNatively(const QStringList &paths, QWindow *window) const;
 
     // A copy beside the original, named "(copy)".
     Q_INVOKABLE void duplicate(const QString &path);

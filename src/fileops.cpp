@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QGuiApplication>
+#include <QWindow>
 #include <QLocale>
 #include <QMimeData>
 #include <QMimeDatabase>
@@ -65,6 +66,8 @@ static GDesktopAppInfo *g_desktop_app_info_new(const char *id) {
 #ifdef __APPLE__
 // trash_mac.mm
 QString folioMacTrash(const QString &path, QString *error);
+// drag_mac.mm
+bool folioMacDragFiles(QWindow *window, const QStringList &paths);
 // finder_mac.mm
 bool folioMacOpen(const QString &path);
 void folioMacOpenWith(const QString &path, const QString &app);
@@ -1154,6 +1157,16 @@ QString FileOps::uriList(const QStringList &paths) const {
     for (const QString &path : paths)
         uris << QString::fromLatin1(QUrl::fromLocalFile(path).toEncoded());
     return uris.join("\r\n");
+}
+
+bool FileOps::dragNatively(const QStringList &paths, QWindow *window) const {
+#ifdef __APPLE__
+    return folioMacDragFiles(window, paths);
+#else
+    Q_UNUSED(paths);
+    Q_UNUSED(window);
+    return false;
+#endif
 }
 
 QStringList FileOps::localPaths(const QList<QUrl> &urls) const {

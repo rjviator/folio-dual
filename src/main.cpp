@@ -311,22 +311,49 @@ int main(int argc, char *argv[]) {
     // Handle `-h`/`--help` before constructing QGuiApplication (so help works
     // without a display server) and detect `folio chooser`: xdg-desktop-portal
     // waits for it as the portal starts, so it mustn't wait on the portal, as
-    // Omarchy's platform theme does; Folio sets its own look anyway. Strip
-    // explicit `-platformtheme` flags too, since CLI flags override
-    // `QT_QPA_PLATFORMTHEME`.
+    // Omarchy's platform theme does. Strip its explicit `-platformtheme` flags
+    // too, since CLI flags override `QT_QPA_PLATFORMTHEME`.
     PreQtArgs preQt = parsePreQtArgs(argc, argv);
     if (preQt.helpExit >= 0)
         return preQt.helpExit;
 
+    // Folio sets its own style, fonts and colors; the session's platform theme
+    // (qtengine on Omarchy) would only add KF6 libraries and a portal read.
+    const bool sessionThemeSet = qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME");
+    const QByteArray sessionTheme = qgetenv("QT_QPA_PLATFORMTHEME");
+#ifndef __APPLE__
+    // Not on a Mac, whose platform theme is Cocoa's own: native menus,
+    // dialogs and the Dock's menu come through it.
+    qputenv("QT_QPA_PLATFORMTHEME", "generic");
+#endif
+
     int appArgc = argc;
     char **appArgv = argv;
+    QByteArray sessionPortalSetting;
     if (preQt.chooser) {
-        qputenv("QT_QPA_PLATFORMTHEME", "generic");
+        // The chooser serves the portal and doesn't need Qt to register as its client.
+        sessionPortalSetting = qgetenv("QT_NO_XDG_DESKTOP_PORTAL");
+        qputenv("QT_NO_XDG_DESKTOP_PORTAL", "1");
         appArgc = int(preQt.chooserArgv.size());
         preQt.chooserArgv.push_back(nullptr);
         appArgv = preQt.chooserArgv.data();
     }
     QGuiApplication app(appArgc, appArgv);
+    // Apps opened from Folio keep the session's Qt settings.
+    if (preQt.chooser) {
+        if (sessionPortalSetting.isNull())
+            qunsetenv("QT_NO_XDG_DESKTOP_PORTAL");
+        else
+            qputenv("QT_NO_XDG_DESKTOP_PORTAL", sessionPortalSetting);
+    }
+#ifndef __APPLE__
+    if (sessionThemeSet)
+        qputenv("QT_QPA_PLATFORMTHEME", sessionTheme);
+    else
+        qunsetenv("QT_QPA_PLATFORMTHEME");
+#else
+    Q_UNUSED(sessionThemeSet);
+#endif
     // For looking at a build where the screen can't be photographed from
     // outside: FOLIO_SHOT=<file> saves each window as a picture, a few seconds in
     // and then every few seconds.

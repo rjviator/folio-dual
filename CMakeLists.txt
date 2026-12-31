@@ -139,6 +139,17 @@ if(APPLE)
   set_target_properties(folio_app PROPERTIES
     OUTPUT_NAME "Folio Dual"
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_SOURCE_DIR}/mac/Info.plist.in")
+  # Signed with one identity on every build, the app stays the same app to
+  # macOS, which then keeps what it was allowed (Files & Folders, Full Disk
+  # Access). Left empty, the linker's ad hoc signature changes on every
+  # build and those permissions can lapse. Set it with
+  # -DFOLIO_MAC_SIGN_IDENTITY="<name of a code signing certificate>".
+  set(FOLIO_MAC_SIGN_IDENTITY "" CACHE STRING "Code signing identity for the Folio Dual.app a build makes")
+  if(FOLIO_MAC_SIGN_IDENTITY)
+    add_custom_command(TARGET folio_app POST_BUILD
+      COMMAND codesign --force --sign "${FOLIO_MAC_SIGN_IDENTITY}" "$<TARGET_BUNDLE_DIR:folio_app>"
+      VERBATIM)
+  endif()
 endif()
 
 if(BUILD_TESTING)

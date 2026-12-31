@@ -21,6 +21,14 @@ Item {
     // A spreadsheet's PDF has one sheet to a page, each named in its outline:
     // the sheets are offered as tabs along the bottom, as in a spreadsheet.
     readonly property bool sheets: previewer.sheets && sheetTabs.count > 0
+    // The document and its view, by name for whoever looks in (the tests);
+    // fitted once the document has been fitted to a usable size, which it
+    // waits for if it's ready first.
+    readonly property alias doc: pdfDoc
+    readonly property alias view: pdfView
+    property bool fitted: false
+    readonly property bool hasFitSize: width > 48 && height > 0
+    onHasFitSizeChanged: if (hasFitSize && !fitted && doc.status === PdfDocument.Ready) Qt.callLater(() => pdf.fitPage(0))
     // A sheet is as wide as its columns, so it gets the whole width: shrunk
     // to fit when that takes only a little, and never enlarged past twice
     // its size. A big sheet shrunk to fit would be too small to read, so it's
@@ -33,7 +41,12 @@ Item {
         const fits = room / wide
         return fits >= 0.75 ? Math.min(fits, 2) : 1
     }
-    function fit(page) {
+    // Fitted to the view, from the page shown (fit) or a given one.
+    function fit() { fitPage() }
+    function fitPage(page) {
+        if (!hasFitSize)
+            return
+        fitted = true
         const shown = page === undefined ? Math.max(0, view.currentPage) : page
         if (previewer.sheets)
             view.renderScale = pdf.sheetScale(shown)
@@ -51,8 +64,14 @@ Item {
     // narrower one in the middle.
     function place(page, fromTop) {
         const table = pdf.table()
-        if (!table || !previewer.sheets)
+        if (!table)
             return
+        // A document's pages are centred in the column as wide as its widest,
+        // and the column in the view, as Qt doesn't do as it opens (#509).
+        if (!previewer.sheets) {
+            table.contentX = table.originX + Math.max(0, (table.contentWidth - table.width) / 2)
+            return
+        }
         if (fromTop)
             table.positionViewAtRow(page, Qt.AlignTop)
         const wide = doc.pagePointSize(page).width * view.renderScale
@@ -152,18 +171,19 @@ Item {
     }
 
     PdfDocument {
-        id: doc
+        id: pdfDoc
         source: previewer.url
         onSourceChanged: {
+            pdf.fitted = false
             pdf.activeSelection = null
             pdf.activeSelectionPage = -1
             view.selectedText = ""
         }
-        onStatusChanged: if (doc.status === PdfDocument.Ready) Qt.callLater(() => { pdf.fit(0); pdf.trackSelections() })
+        onStatusChanged: if (doc.status === PdfDocument.Ready) Qt.callLater(() => { pdf.fitPage(0); pdf.trackSelections() })
     }
 
     PdfMultiPageView {
-        id: view
+        id: pdfView
         anchors.fill: parent
         anchors.bottomMargin: pdf.sheets ? sheetBar.height : 0
         document: doc
